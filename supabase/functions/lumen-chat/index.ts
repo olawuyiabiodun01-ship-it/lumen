@@ -6,6 +6,7 @@
 // The browser app never has it.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveGerman } from "./lang.ts";
 
 // EdgeRuntime exists as a real global in Supabase's runtime; this declaration
 // just keeps editors/type-checkers from flagging it as unknown.
@@ -17,10 +18,24 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // Your ElevenLabs key — set with: supabase secrets set ELEVENLABS_API_KEY=...
 const ELEVENLABS_API_KEY = Deno.env.get("ELEVENLABS_API_KEY")!;
-// Default is "Rachel", a stable ElevenLabs premade voice that handles German
-// and English well via the multilingual model. Swap to any voice_id from
-// your own Voice Library by setting an ELEVENLABS_VOICE_ID secret instead.
-const ELEVENLABS_VOICE_ID = Deno.env.get("ELEVENLABS_VOICE_ID") || "21m00Tcm4TlvDq8ikWAM";
+
+// Voices are LANGUAGE-AWARE. The multilingual model keeps the *accent* of the
+// source voice, so an English-native voice reading German always sounds like an
+// English speaker. To sound native, German must be spoken by a German-native
+// voice and English by an English-native voice.
+//
+// English voice — default "Rachel", a native-English premade voice. Backwards
+// compatible with the old ELEVENLABS_VOICE_ID secret.
+//   supabase secrets set ELEVENLABS_VOICE_ID_EN=<voice_id>
+const ELEVENLABS_VOICE_ID_EN =
+  Deno.env.get("ELEVENLABS_VOICE_ID_EN") ||
+  Deno.env.get("ELEVENLABS_VOICE_ID") ||
+  "21m00Tcm4TlvDq8ikWAM";
+// German voice — MUST be a native German speaker for authentic pronunciation.
+// Defaults to the native German voice configured for this app; override with:
+//   supabase secrets set ELEVENLABS_VOICE_ID_DE=<voice_id>
+const ELEVENLABS_VOICE_ID_DE =
+  Deno.env.get("ELEVENLABS_VOICE_ID_DE") || "7eVMgwCnXydb3CikjV7a";
 
 // Only this email can see per-user token usage. Override anytime by setting
 // an ADMIN_EMAIL secret instead, without touching this code.
@@ -89,9 +104,19 @@ Deno.serve(async (req) => {
         });
       }
 
-      const elevenRes = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`,
-        {
+      // Pick the voice that natively speaks this chunk's language, and tune the
+      // settings for it. Explicit `lang` metadata from the client wins; the
+      // text heuristic is only the fallback. German uses slightly higher
+      // similarity + a touch of speaker boost for crisp, consistent
+      // pronunciation, and is spoken a hair slower so a learner catches every sound.
+      const german = resolveGerman(text, body.lang);
+      const voiceId = german ? ELEVENLABS_VOICE_ID_DE : ELEVENLABS_VOICE_ID_EN;
+      const voiceSettings = german
+        ? { stability: 0.5, similarity_boost: 0.8, style: 0.0, use_speaker_boost: true, speed: 0.9 }
+        : { stability: 0.5, similarity_boost: 0.75, style: 0.0, use_speaker_boost: true, speed: 1.0 };
+
+      const synth = (id: string) =>
+        fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -101,10 +126,23 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             text,
             model_id: "eleven_multilingual_v2",
-            voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: 0.92 },
+            voice_settings: voiceSettings,
           }),
-        },
-      );
+        });
+
+      let elevenRes = await synth(voiceId);
+      // If the German voice isn't accessible on this account, don't drop the
+      // audio — log a clear warning and fall back to the English voice rather
+      // than returning silence. The warning is the signal that German is
+      // temporarily sounding English-accented and the voice needs attention.
+      if (!elevenRes.ok && german && voiceId !== ELEVENLABS_VOICE_ID_EN) {
+        console.warn(
+          `[tts] German voice ${voiceId} unavailable (HTTP ${elevenRes.status}); ` +
+          `falling back to English voice ${ELEVENLABS_VOICE_ID_EN}. ` +
+          `German will sound English-accented until this voice is fixed or ELEVENLABS_VOICE_ID_DE is updated.`,
+        );
+        elevenRes = await synth(ELEVENLABS_VOICE_ID_EN);
+      }
 
       if (!elevenRes.ok) {
         const errText = await elevenRes.text().catch(() => "");

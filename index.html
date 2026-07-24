@@ -1018,25 +1018,39 @@
   }
 
   // Fallback-only voice picker, used if ElevenLabs ever fails (quota, network, etc.)
-  let lumenVoice = null;
-  function pickLumenVoice(){
-    if (lumenVoice) return lumenVoice;
+  // Language-aware: German chunks must be read by a German system voice, or they
+  // sound like an English speaker reading German — the same bug we fix server-side.
+  function isGermanText(text){
+    const t = (text || '').toLowerCase();
+    if (/[äöüß]/.test(t)) return true;
+    const de = (t.match(/\b(der|die|das|und|ist|nicht|ein|eine|ich|du|wir|sie|mit|auf|für|dass|wie|was|wenn|aber|sehr|gut|ja|nein|kein|keine|noch|schon|auch|immer|danke|bitte|hallo|genau|weil|oder|von|im|am)\b/g) || []).length;
+    const en = (t.match(/\b(the|and|is|not|a|an|i|you|we|they|with|on|for|that|how|what|if|but|very|good|yes|no|still|already|also|always|thanks|please|hello|because|or|of|in|at)\b/g) || []).length;
+    return de >= en;
+  }
+  const voiceCache = {};
+  function pickVoiceForLang(lang){
+    if (voiceCache[lang]) return voiceCache[lang];
     if (!voices.length) return null;
-    lumenVoice = voices.find(v => /female/i.test(v.name)) ||
-                 voices.find(v => v.lang === 'en-US') ||
-                 voices.find(v => v.lang && v.lang.startsWith('en')) ||
-                 voices[0] ||
-                 null;
-    return lumenVoice;
+    let v;
+    if (lang === 'de'){
+      v = voices.find(x => x.lang && x.lang.toLowerCase().startsWith('de')) || null;
+    } else {
+      v = voices.find(x => x.lang === 'en-US') ||
+          voices.find(x => x.lang && x.lang.startsWith('en')) || null;
+    }
+    v = v || voices.find(x => /female/i.test(x.name)) || voices[0] || null;
+    voiceCache[lang] = v;
+    return v;
   }
 
   function speakWithBrowserTTS(text){
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)){ resolve(); return; }
+      const lang = isGermanText(text) ? 'de' : 'en';
       const utt = new SpeechSynthesisUtterance(text);
-      const voice = pickLumenVoice();
+      const voice = pickVoiceForLang(lang);
       if (voice){ utt.voice = voice; utt.lang = voice.lang; }
-      else { utt.lang = micLang === 'de' ? 'de-DE' : 'en-US'; }
+      else { utt.lang = lang === 'de' ? 'de-DE' : 'en-US'; }
       utt.rate = 0.9;
       utt.onstart = () => { setStatus('speaking'); };
       utt.onboundary = () => pulseCore();
@@ -1112,7 +1126,9 @@
             'Content-Type': 'application/json',
             'Authorization': 'Bearer ' + session.access_token
           },
-          body: JSON.stringify({ mode: 'tts', text: slot.text })
+          // Send the detected language explicitly so the server routes to the
+          // right voice without re-guessing. Server honors this over its own heuristic.
+          body: JSON.stringify({ mode: 'tts', text: slot.text, lang: isGermanText(slot.text) ? 'de' : 'en' })
         });
         if (!res.ok) throw new Error('tts http ' + res.status);
         const blob = await res.blob();
