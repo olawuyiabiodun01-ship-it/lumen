@@ -1060,6 +1060,52 @@
     });
   }
 
+  // ---- Browser-side fast cache (IndexedDB) ----
+  // A small persistent cache so repeated sentences replay instantly without even
+  // a network round-trip. The server-side Supabase cache stays the source of
+  // truth; this is purely a fast path. Keyed by language + normalized text +
+  // a profile string that must be bumped whenever the server voice/model config
+  // changes, so stale audio is never served after a config change.
+  const IDB_NAME = 'lumen-tts';
+  const IDB_STORE = 'audio';
+  const TTS_CLIENT_PROFILE = 'mlv2:de=7eVMgwCnXydb3CikjV7a:en=21m00Tcm4TlvDq8ikWAM:v1';
+  function idbOpen(){
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)){ reject(new Error('no indexeddb')); return; }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbGet(key){
+    try {
+      const db = await idbOpen();
+      return await new Promise((res, rej) => {
+        const rq = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+        rq.onsuccess = () => res(rq.result || null);
+        rq.onerror = () => rej(rq.error);
+      });
+    } catch(_e){ return null; } // cache is best-effort; never block speech
+  }
+  async function idbPut(key, blob){
+    try {
+      const db = await idbOpen();
+      await new Promise((res, rej) => {
+        const rq = db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).put(blob, key);
+        rq.onsuccess = () => res();
+        rq.onerror = () => rej(rq.error);
+      });
+    } catch(_e){ /* ignore write failures */ }
+  }
+  function ttsClientKey(text, lang){
+    const norm = (text || '').replace(/\s+/g, ' ').trim(); // mirrors server normalizeText
+    return TTS_CLIENT_PROFILE + '|' + lang + '|' + norm;
+  }
+
   // Ordered playback queue for ElevenLabs audio. Each sentence reserves its
   // slot the moment it's requested, so playback always stays in the order
   // sentences were generated — even if a later fetch happens to resolve first.
@@ -1118,20 +1164,27 @@
     audioQueue.push(slot);
 
     (async () => {
+      const lang = isGermanText(slot.text) ? 'de' : 'en';
+      const ckey = ttsClientKey(slot.text, lang);
       try{
         if (!session) throw new Error('no session yet');
-        const res = await fetch(EDGE_FUNCTION_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + session.access_token
-          },
-          // Send the detected language explicitly so the server routes to the
-          // right voice without re-guessing. Server honors this over its own heuristic.
-          body: JSON.stringify({ mode: 'tts', text: slot.text, lang: isGermanText(slot.text) ? 'de' : 'en' })
-        });
-        if (!res.ok) throw new Error('tts http ' + res.status);
-        const blob = await res.blob();
+        // Fast path: replay from the browser cache if we've spoken this before.
+        let blob = await idbGet(ckey);
+        if (!blob){
+          const res = await fetch(EDGE_FUNCTION_URL, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ' + session.access_token
+            },
+            // Send the detected language explicitly so the server routes to the
+            // right voice without re-guessing. Server honors this over its own heuristic.
+            body: JSON.stringify({ mode: 'tts', text: slot.text, lang })
+          });
+          if (!res.ok) throw new Error('tts http ' + res.status);
+          blob = await res.blob();
+          idbPut(ckey, blob); // fire-and-forget; server cache remains source of truth
+        }
         slot.url = URL.createObjectURL(blob);
       } catch(err){
         console.error('ElevenLabs TTS failed, falling back to browser voice:', err);

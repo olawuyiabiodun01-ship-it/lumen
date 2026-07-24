@@ -7,6 +7,16 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveGerman } from "./lang.ts";
+import {
+  computeCacheKey,
+  normalizeText,
+  serveCachedTts,
+  storagePath,
+  textHash,
+  type CanonicalTtsInput,
+  type TtsCacheDeps,
+  type TtsCacheResult,
+} from "./tts_cache.ts";
 
 // EdgeRuntime exists as a real global in Supabase's runtime; this declaration
 // just keeps editors/type-checkers from flagging it as unknown.
@@ -41,12 +51,48 @@ const ELEVENLABS_VOICE_ID_DE =
 // an ADMIN_EMAIL secret instead, without touching this code.
 const ADMIN_EMAIL = (Deno.env.get("ADMIN_EMAIL") || "olawuyiabiodun01@gmail.com").toLowerCase();
 
+// ---- TTS CACHE CONFIG ----
+// Private bucket that holds generated audio. Never made public; only this
+// function (service role) reads or writes it.
+const TTS_BUCKET = "tts-audio-cache";
+const TTS_MODEL_ID = "eleven_multilingual_v2";
+// How long a cached clip stays valid. Configurable; defaults to 90 days.
+const TTS_CACHE_RETENTION_DAYS = (() => {
+  const n = parseInt(Deno.env.get("TTS_CACHE_RETENTION_DAYS") || "90", 10);
+  return Number.isFinite(n) && n > 0 ? n : 90;
+})();
+
 // Tighten this to your real site URL once it's hosted, e.g. "https://your-app.netlify.app"
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  // Let the browser read the cache-status header for debugging.
+  "Access-Control-Expose-Headers": "X-TTS-Cache",
 };
+
+// Create the private cache bucket once per instance if it isn't there yet.
+let ttsBucketReady = false;
+// deno-lint-ignore no-explicit-any -- SupabaseClient's deep generics fight the
+// inferred createClient() return type here; the storage call is all we need.
+async function ensureTtsBucket(supabase: any) {
+  if (ttsBucketReady) return;
+  const { error } = await supabase.storage.createBucket(TTS_BUCKET, { public: false });
+  if (error && !/already|duplicate|exists/i.test(error.message)) throw error;
+  ttsBucketReady = true;
+}
+
+// Coalesce concurrent identical requests within this instance to a single
+// execution, so we don't fire duplicate ElevenLabs calls for the same key.
+// Cross-instance concurrency is still handled by the unique cache_key constraint.
+const ttsInFlight = new Map<string, Promise<TtsCacheResult>>();
+function dedupeTts(key: string, run: () => Promise<TtsCacheResult>): Promise<TtsCacheResult> {
+  const existing = ttsInFlight.get(key);
+  if (existing) return existing;
+  const p = run().finally(() => ttsInFlight.delete(key));
+  ttsInFlight.set(key, p);
+  return p;
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -93,29 +139,53 @@ Deno.serve(async (req) => {
     const body = await req.json();
 
     // ---- TEXT-TO-SPEECH MODE ----
-    // Converts one sentence to natural multilingual speech via ElevenLabs.
-    // Returns raw audio bytes; the frontend falls back to the browser's
-    // built-in voice if this fails for any reason.
+    // Converts one sentence to natural multilingual speech via ElevenLabs, with
+    // a persistent cache (Supabase Storage + tts_audio_cache table) in front so
+    // the same clip is never paid for twice. Returns raw audio bytes on both a
+    // cache HIT and MISS; the frontend falls back to the browser's built-in
+    // voice if ElevenLabs itself fails.
     if (body.mode === "tts") {
-      const text = (body.text || "").trim();
-      if (!text) {
+      const rawText = (body.text || "").trim();
+      if (!rawText) {
         return new Response(JSON.stringify({ error: "missing text" }), {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
 
-      // Pick the voice that natively speaks this chunk's language, and tune the
-      // settings for it. Explicit `lang` metadata from the client wins; the
-      // text heuristic is only the fallback. German uses slightly higher
-      // similarity + a touch of speaker boost for crisp, consistent
-      // pronunciation, and is spoken a hair slower so a learner catches every sound.
-      const german = resolveGerman(text, body.lang);
+      // Resolve everything that can change the audio BEFORE keying the cache.
+      // Explicit `lang` metadata from the client wins; the text heuristic is the
+      // fallback. German uses slightly higher similarity + a touch of speaker
+      // boost for crisp pronunciation, spoken a hair slower for the learner.
+      const german = resolveGerman(rawText, body.lang);
+      const language: "de" | "en" = german ? "de" : "en";
       const voiceId = german ? ELEVENLABS_VOICE_ID_DE : ELEVENLABS_VOICE_ID_EN;
-      const voiceSettings = german
+      const settings = german
         ? { stability: 0.5, similarity_boost: 0.8, style: 0.0, use_speaker_boost: true, speed: 0.9 }
         : { stability: 0.5, similarity_boost: 0.75, style: 0.0, use_speaker_boost: true, speed: 1.0 };
 
-      const synth = (id: string) =>
+      const normalizedText = normalizeText(rawText);
+      const canonical: CanonicalTtsInput = {
+        text: normalizedText,
+        language,
+        voiceId,
+        modelId: TTS_MODEL_ID,
+        speed: settings.speed,
+        stability: settings.stability,
+        similarityBoost: settings.similarity_boost,
+        style: settings.style,
+        speakerBoost: settings.use_speaker_boost,
+        pronunciationDictionaryIds: [],
+      };
+      const cacheKey = await computeCacheKey(canonical);
+      const objectPath = storagePath(language, voiceId, cacheKey);
+      const tHash = await textHash(normalizedText);
+      const expiresAt = new Date(
+        Date.now() + TTS_CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      // The ElevenLabs call, used only on a cache miss. Keeps the DE→EN voice
+      // fallback and reports which voice actually produced the audio.
+      const callEleven = (id: string) =>
         fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}`, {
           method: "POST",
           headers: {
@@ -123,37 +193,87 @@ Deno.serve(async (req) => {
             "xi-api-key": ELEVENLABS_API_KEY,
             "Accept": "audio/mpeg",
           },
-          body: JSON.stringify({
-            text,
-            model_id: "eleven_multilingual_v2",
-            voice_settings: voiceSettings,
-          }),
+          body: JSON.stringify({ text: normalizedText, model_id: TTS_MODEL_ID, voice_settings: settings }),
         });
 
-      let elevenRes = await synth(voiceId);
-      // If the German voice isn't accessible on this account, don't drop the
-      // audio — log a clear warning and fall back to the English voice rather
-      // than returning silence. The warning is the signal that German is
-      // temporarily sounding English-accented and the voice needs attention.
-      if (!elevenRes.ok && german && voiceId !== ELEVENLABS_VOICE_ID_EN) {
-        console.warn(
-          `[tts] German voice ${voiceId} unavailable (HTTP ${elevenRes.status}); ` +
-          `falling back to English voice ${ELEVENLABS_VOICE_ID_EN}. ` +
-          `German will sound English-accented until this voice is fixed or ELEVENLABS_VOICE_ID_DE is updated.`,
-        );
-        elevenRes = await synth(ELEVENLABS_VOICE_ID_EN);
-      }
+      await ensureTtsBucket(supabase);
 
-      if (!elevenRes.ok) {
-        const errText = await elevenRes.text().catch(() => "");
+      const deps: TtsCacheDeps = {
+        lookup: async (key) => {
+          const { data, error } = await supabase
+            .from("tts_audio_cache")
+            .select("cache_key, storage_path, mime_type")
+            .eq("cache_key", key)
+            .maybeSingle();
+          if (error) throw error;
+          return data ?? null;
+        },
+        download: async (path) => {
+          const { data, error } = await supabase.storage.from(TTS_BUCKET).download(path);
+          if (error || !data) return null;
+          return new Uint8Array(await data.arrayBuffer());
+        },
+        touch: async (key) => {
+          const { error } = await supabase.rpc("tts_cache_touch", { p_cache_key: key });
+          if (error) throw error;
+        },
+        synthesize: async () => {
+          let res = await callEleven(voiceId);
+          let usedVoiceId = voiceId;
+          if (!res.ok && german && voiceId !== ELEVENLABS_VOICE_ID_EN) {
+            console.warn(
+              `[tts] German voice ${voiceId} unavailable (HTTP ${res.status}); ` +
+              `falling back to English voice ${ELEVENLABS_VOICE_ID_EN}.`,
+            );
+            res = await callEleven(ELEVENLABS_VOICE_ID_EN);
+            usedVoiceId = ELEVENLABS_VOICE_ID_EN;
+          }
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            return { ok: false, status: res.status, errorText: errText.slice(0, 200) };
+          }
+          return { ok: true, status: res.status, bytes: new Uint8Array(await res.arrayBuffer()), usedVoiceId };
+        },
+        upload: async (path, bytes, mime) => {
+          // upsert:true keeps concurrent same-path writes idempotent (no orphan).
+          const { error } = await supabase.storage.from(TTS_BUCKET)
+            .upload(path, bytes, { contentType: mime, upsert: true });
+          return !error;
+        },
+        insertRecord: async (rec) => {
+          const { error } = await supabase.from("tts_audio_cache").insert(rec);
+          if (error) {
+            if (error.code === "23505") return "conflict"; // another request won the race
+            throw error;
+          }
+          return "inserted";
+        },
+        deleteStale: async (key, path) => {
+          await supabase.from("tts_audio_cache").delete().eq("cache_key", key);
+          await supabase.storage.from(TTS_BUCKET).remove([path]);
+        },
+        // Log safely — no keys, headers, or audio bytes, just a short reason.
+        logError: (msg, err) =>
+          console.error(`[tts-cache] ${msg}: ${err instanceof Error ? err.message : String(err)}`),
+      };
+
+      const result = await dedupeTts(cacheKey, () =>
+        serveCachedTts(
+          { cacheKey, storagePath: objectPath, textHash: tHash, language, voiceId, modelId: TTS_MODEL_ID, mime: "audio/mpeg", expiresAt },
+          deps,
+        ));
+
+      if (result.synthFailed || !result.bytes) {
         return new Response(
-          JSON.stringify({ error: "ElevenLabs TTS failed: " + errText.slice(0, 200) }),
+          JSON.stringify({ error: "ElevenLabs TTS failed: " + (result.errorText || "") }),
           { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
 
-      return new Response(elevenRes.body, {
-        headers: { ...corsHeaders, "Content-Type": "audio/mpeg" },
+      // Cast: Deno's lib types `Uint8Array<ArrayBufferLike>` doesn't line up
+      // with BodyInit, though it's a valid body at runtime.
+      return new Response(result.bytes as unknown as BodyInit, {
+        headers: { ...corsHeaders, "Content-Type": result.mime, "X-TTS-Cache": result.cache },
       });
     }
 
