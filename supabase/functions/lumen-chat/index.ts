@@ -17,6 +17,16 @@ import {
   type TtsCacheDeps,
   type TtsCacheResult,
 } from "./tts_cache.ts";
+import {
+  buildLessonContentPrompt,
+  computeOverall,
+  defaultProgress,
+  parseLessonContent,
+  scheduleReview,
+  selectNextCurriculumId,
+  type CurriculumRow,
+  type ProgressRow,
+} from "./lesson.ts";
 
 // EdgeRuntime exists as a real global in Supabase's runtime; this declaration
 // just keeps editors/type-checkers from flagging it as unknown.
@@ -29,23 +39,18 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 // Your ElevenLabs key — set with: supabase secrets set ELEVENLABS_API_KEY=...
 const ELEVENLABS_API_KEY = Deno.env.get("ELEVENLABS_API_KEY")!;
 
-// Voices are LANGUAGE-AWARE. The multilingual model keeps the *accent* of the
-// source voice, so an English-native voice reading German always sounds like an
-// English speaker. To sound native, German must be spoken by a German-native
-// voice and English by an English-native voice.
+// SINGLE VOICE for all speech. German and English are both spoken by the same
+// ElevenLabs voice, so the whole conversation — German corrections, German
+// examples, English explanations, and normal chatbot replies — sounds like one
+// consistent speaker. The multilingual model carries this one voice across
+// languages, so there is no per-language speaker routing anymore.
 //
-// English voice — default "Rachel", a native-English premade voice. Backwards
-// compatible with the old ELEVENLABS_VOICE_ID secret.
-//   supabase secrets set ELEVENLABS_VOICE_ID_EN=<voice_id>
-const ELEVENLABS_VOICE_ID_EN =
-  Deno.env.get("ELEVENLABS_VOICE_ID_EN") ||
-  Deno.env.get("ELEVENLABS_VOICE_ID") ||
-  "21m00Tcm4TlvDq8ikWAM";
-// German voice — MUST be a native German speaker for authentic pronunciation.
-// Defaults to the native German voice configured for this app; override with:
-//   supabase secrets set ELEVENLABS_VOICE_ID_DE=<voice_id>
-const ELEVENLABS_VOICE_ID_DE =
-  Deno.env.get("ELEVENLABS_VOICE_ID_DE") || "7eVMgwCnXydb3CikjV7a";
+// Language is still detected below, but ONLY to tune pronunciation / model
+// parameters, the browser fallback, and response metadata — never to select a
+// different ElevenLabs speaker. Override the single voice with:
+//   supabase secrets set ELEVENLABS_VOICE_ID=<voice_id>
+const ELEVENLABS_VOICE_ID =
+  Deno.env.get("ELEVENLABS_VOICE_ID") || "7eVMgwCnXydb3CikjV7a";
 
 // Only this email can see per-user token usage. Override anytime by setting
 // an ADMIN_EMAIL secret instead, without touching this code.
@@ -154,13 +159,23 @@ Deno.serve(async (req) => {
 
       // Resolve everything that can change the audio BEFORE keying the cache.
       // Explicit `lang` metadata from the client wins; the text heuristic is the
-      // fallback. German uses slightly higher similarity + a touch of speaker
-      // boost for crisp pronunciation, spoken a hair slower for the learner.
+      // fallback. Language only tunes the model parameters — the voice is always
+      // the same. German uses slightly higher similarity + a touch of speaker
+      // boost for crisp pronunciation, spoken a hair slower for the learner
+      // (the slow German learning playback is preserved via `speed: 0.9`).
       const german = resolveGerman(rawText, body.lang);
       const language: "de" | "en" = german ? "de" : "en";
-      const voiceId = german ? ELEVENLABS_VOICE_ID_DE : ELEVENLABS_VOICE_ID_EN;
+      // One voice for both languages. Because voiceId is part of the cache key,
+      // any audio cached under a previous (different) voice simply keys
+      // differently and is never reused.
+      const voiceId = ELEVENLABS_VOICE_ID;
+      // Optional extra-slow playback for the Daily Lesson's "Slow" pronunciation
+      // button. It only slows German (the learning language) and, because speed
+      // is part of the cache key, caches independently from the normal clip. The
+      // default German speed (0.9) is unchanged, so normal playback is untouched.
+      const slow = body.slow === true && german;
       const settings = german
-        ? { stability: 0.5, similarity_boost: 0.8, style: 0.0, use_speaker_boost: true, speed: 0.9 }
+        ? { stability: 0.5, similarity_boost: 0.8, style: 0.0, use_speaker_boost: true, speed: slow ? 0.6 : 0.9 }
         : { stability: 0.5, similarity_boost: 0.75, style: 0.0, use_speaker_boost: true, speed: 1.0 };
 
       const normalizedText = normalizeText(rawText);
@@ -183,8 +198,8 @@ Deno.serve(async (req) => {
         Date.now() + TTS_CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000,
       ).toISOString();
 
-      // The ElevenLabs call, used only on a cache miss. Keeps the DE→EN voice
-      // fallback and reports which voice actually produced the audio.
+      // The ElevenLabs call, used only on a cache miss. A single voice serves
+      // both languages, so there is no per-language voice fallback to manage.
       const callEleven = (id: string) =>
         fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}`, {
           method: "POST",
@@ -218,21 +233,12 @@ Deno.serve(async (req) => {
           if (error) throw error;
         },
         synthesize: async () => {
-          let res = await callEleven(voiceId);
-          let usedVoiceId = voiceId;
-          if (!res.ok && german && voiceId !== ELEVENLABS_VOICE_ID_EN) {
-            console.warn(
-              `[tts] German voice ${voiceId} unavailable (HTTP ${res.status}); ` +
-              `falling back to English voice ${ELEVENLABS_VOICE_ID_EN}.`,
-            );
-            res = await callEleven(ELEVENLABS_VOICE_ID_EN);
-            usedVoiceId = ELEVENLABS_VOICE_ID_EN;
-          }
+          const res = await callEleven(voiceId);
           if (!res.ok) {
             const errText = await res.text().catch(() => "");
             return { ok: false, status: res.status, errorText: errText.slice(0, 200) };
           }
-          return { ok: true, status: res.status, bytes: new Uint8Array(await res.arrayBuffer()), usedVoiceId };
+          return { ok: true, status: res.status, bytes: new Uint8Array(await res.arrayBuffer()), usedVoiceId: voiceId };
         },
         upload: async (path, bytes, mime) => {
           // upsert:true keeps concurrent same-path writes idempotent (no orphan).
@@ -275,6 +281,272 @@ Deno.serve(async (req) => {
       return new Response(result.bytes as unknown as BodyInit, {
         headers: { ...corsHeaders, "Content-Type": result.mime, "X-TTS-Cache": result.cache },
       });
+    }
+
+    // ===================================================================
+    // DAILY GERMAN LESSON MODES
+    // ===================================================================
+    // Shared helpers for the lesson modes below. `lesson_type` carries through
+    // everything (default 'word_of_day') so future types slot in unchanged.
+    const LESSON_TYPE: string = (body.lesson_type as string) || "word_of_day";
+    const jsonHeaders = { ...corsHeaders, "Content-Type": "application/json" };
+    const numOrUndef = (v: unknown) => (typeof v === "number" && !Number.isNaN(v) ? v : undefined);
+    const numOrNull = (v: unknown) => (typeof v === "number" && !Number.isNaN(v) ? v : null);
+    const todayOr = (v: unknown) =>
+      (typeof v === "string" && v.length >= 10 ? v : new Date().toISOString()).slice(0, 10);
+
+    // Get-or-generate the rich lesson content for a word, cached in lesson_content
+    // so Claude is paid for each word only once. Returns null if generation fails
+    // (the frontend still shows the header/pronunciation from the curriculum row).
+    async function ensureLessonContent(row: CurriculumRow): Promise<Record<string, unknown> | null> {
+      const { data: existing } = await supabase
+        .from("lesson_content")
+        .select("content")
+        .eq("curriculum_id", row.id)
+        .eq("lesson_type", LESSON_TYPE)
+        .order("content_version", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (existing?.content) return existing.content;
+
+      const { system, user } = buildLessonContentPrompt(row, LESSON_TYPE as "word_of_day");
+      // Strict JSON occasionally needs a second attempt.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": ANTHROPIC_API_KEY,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: "claude-sonnet-4-6",
+            max_tokens: 2200,
+            system,
+            messages: [{ role: "user", content: user }],
+          }),
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        // deno-lint-ignore no-explicit-any
+        const text = (data.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("").trim();
+        const parsed = parseLessonContent(text);
+        if (parsed) {
+          // Cache it. A unique-conflict just means a concurrent request already
+          // wrote it — harmless, we return what we generated.
+          await supabase.from("lesson_content").insert({
+            curriculum_id: row.id, lesson_type: LESSON_TYPE, content: parsed, content_version: 1,
+          });
+          return parsed;
+        }
+      }
+      return null;
+    }
+
+    // Dashboard counts for the notebook + progress panel.
+    async function lessonProgressSummary(userEmail: string) {
+      const { data: rows } = await supabase
+        .from("user_vocab_progress")
+        .select("status, times_reviewed, times_forgotten")
+        .eq("user_email", userEmail);
+      const r = rows || [];
+      return {
+        learned: r.length,
+        mastered: r.filter((x) => x.status === "mastered").length,
+        difficult: r.filter((x) => x.status === "difficult").length,
+        forgotten: r.filter((x) => (x.times_forgotten || 0) > 0).length,
+        reviewed: r.reduce((a, x) => a + (x.times_reviewed || 0), 0),
+      };
+    }
+
+    const curriculumCols = "id, seq, word, lemma, part_of_speech, cefr_level, category";
+
+    // ---- TODAY'S LESSON ----
+    // Returns today's lesson, assigning one on the first call of the day. The
+    // (user, date, type) unique constraint makes this idempotent and race-safe,
+    // so the same lesson stays available all day and re-opening never re-rolls it.
+    if (body.mode === "lesson_today") {
+      const today = todayOr(body.date);
+
+      const { data: existingDaily } = await supabase
+        .from("user_daily_lesson")
+        .select("*")
+        .eq("user_email", email)
+        .eq("lesson_date", today)
+        .eq("lesson_type", LESSON_TYPE)
+        .maybeSingle();
+
+      let curriculumId: string;
+      let isReview: boolean;
+
+      if (existingDaily) {
+        curriculumId = existingDaily.curriculum_id;
+        isReview = existingDaily.is_review;
+      } else {
+        const { data: curriculum } = await supabase
+          .from("lesson_curriculum")
+          .select(curriculumCols)
+          .eq("lesson_type", LESSON_TYPE)
+          .eq("active", true)
+          .order("seq", { ascending: true });
+        const { data: progress } = await supabase
+          .from("user_vocab_progress")
+          .select("*")
+          .eq("user_email", email);
+
+        const sel = selectNextCurriculumId(
+          (curriculum || []) as CurriculumRow[],
+          (progress || []) as ProgressRow[],
+          today,
+        );
+        if (!sel) {
+          return new Response(JSON.stringify({ error: "no curriculum configured" }), { status: 500, headers: jsonHeaders });
+        }
+        curriculumId = sel.curriculumId;
+        isReview = sel.isReview;
+
+        const { error: insErr } = await supabase.from("user_daily_lesson").insert({
+          user_email: email, lesson_date: today, curriculum_id: curriculumId, lesson_type: LESSON_TYPE, is_review: isReview,
+        });
+        if (insErr && insErr.code === "23505") {
+          // Another request assigned first — adopt its choice.
+          const { data: raced } = await supabase
+            .from("user_daily_lesson").select("*")
+            .eq("user_email", email).eq("lesson_date", today).eq("lesson_type", LESSON_TYPE).maybeSingle();
+          if (raced) { curriculumId = raced.curriculum_id; isReview = raced.is_review; }
+        }
+
+        // First sight of this word → create its notebook row (counts as "seen"
+        // for selection; times_reviewed stays 0 until the lesson is actually scored).
+        const { data: prevProg } = await supabase
+          .from("user_vocab_progress").select("curriculum_id")
+          .eq("user_email", email).eq("curriculum_id", curriculumId).maybeSingle();
+        if (!prevProg) {
+          await supabase.from("user_vocab_progress").insert({
+            user_email: email, curriculum_id: curriculumId, status: "learning",
+          });
+        }
+      }
+
+      const { data: row } = await supabase
+        .from("lesson_curriculum").select(curriculumCols).eq("id", curriculumId).maybeSingle();
+      if (!row) {
+        return new Response(JSON.stringify({ error: "lesson word not found" }), { status: 500, headers: jsonHeaders });
+      }
+      const content = await ensureLessonContent(row as CurriculumRow);
+
+      return new Response(JSON.stringify({
+        date: today,
+        lesson_type: LESSON_TYPE,
+        is_review: isReview,
+        curriculum: row,
+        content,
+        scores: existingDaily
+          ? {
+            quiz: existingDaily.quiz_score, pronunciation: existingDaily.pronunciation_score,
+            grammar: existingDaily.grammar_score, conversation: existingDaily.conversation_score,
+            overall: existingDaily.overall_mastery,
+          }
+          : null,
+        progress_summary: await lessonProgressSummary(email),
+      }), { headers: jsonHeaders });
+    }
+
+    // ---- REVIEW A PAST LESSON ----
+    if (body.mode === "lesson_review") {
+      const date = todayOr(body.date);
+      const { data: daily } = await supabase
+        .from("user_daily_lesson").select("*")
+        .eq("user_email", email).eq("lesson_date", date).eq("lesson_type", LESSON_TYPE).maybeSingle();
+      if (!daily) {
+        return new Response(JSON.stringify({ error: "no lesson for that date" }), { status: 404, headers: jsonHeaders });
+      }
+      const { data: row } = await supabase
+        .from("lesson_curriculum").select(curriculumCols).eq("id", daily.curriculum_id).maybeSingle();
+      const content = row ? await ensureLessonContent(row as CurriculumRow) : null;
+      return new Response(JSON.stringify({
+        date, lesson_type: LESSON_TYPE, is_review: daily.is_review, curriculum: row, content,
+        scores: {
+          quiz: daily.quiz_score, pronunciation: daily.pronunciation_score,
+          grammar: daily.grammar_score, conversation: daily.conversation_score, overall: daily.overall_mastery,
+        },
+        progress_summary: await lessonProgressSummary(email),
+      }), { headers: jsonHeaders });
+    }
+
+    // ---- SCORE A LESSON (quiz / pronunciation / grammar / conversation) ----
+    // Persists the day's scores and advances spaced repetition. The mastery rules
+    // (never mastered after one day, poor → review tomorrow) live in lesson.ts.
+    if (body.mode === "lesson_score") {
+      const curriculumId = body.curriculum_id as string;
+      if (!curriculumId) {
+        return new Response(JSON.stringify({ error: "missing curriculum_id" }), { status: 400, headers: jsonHeaders });
+      }
+      const date = todayOr(body.date);
+      const s = body.scores || {};
+
+      const { data: prevProg } = await supabase
+        .from("user_vocab_progress").select("*")
+        .eq("user_email", email).eq("curriculum_id", curriculumId).maybeSingle();
+      const prev: ProgressRow = prevProg
+        ? (prevProg as ProgressRow)
+        : defaultProgress(curriculumId);
+
+      const up = scheduleReview(prev, {
+        quiz: numOrUndef(s.quiz),
+        pronunciation: numOrUndef(s.pronunciation),
+        grammar: numOrUndef(s.grammar),
+        conversation: numOrUndef(s.conversation),
+      }, date);
+
+      await supabase.from("user_vocab_progress").upsert({
+        user_email: email,
+        curriculum_id: curriculumId,
+        status: up.status,
+        pronunciation_accuracy: up.pronunciation_accuracy,
+        grammar_accuracy: up.grammar_accuracy,
+        vocab_recall: up.vocab_recall,
+        speaking_confidence: up.speaking_confidence,
+        times_reviewed: up.times_reviewed,
+        times_forgotten: up.times_forgotten,
+        ease: up.ease,
+        interval_days: up.interval_days,
+        next_review_at: up.next_review_at,
+        last_reviewed_at: new Date().toISOString(),
+        first_seen_at: prevProg?.first_seen_at || new Date().toISOString(),
+      }, { onConflict: "user_email,curriculum_id" });
+
+      await supabase.from("user_daily_lesson").update({
+        quiz_score: numOrNull(s.quiz),
+        pronunciation_score: numOrNull(s.pronunciation),
+        grammar_score: numOrNull(s.grammar),
+        conversation_score: numOrNull(s.conversation),
+        overall_mastery: up.overall,
+      }).eq("user_email", email).eq("lesson_date", date).eq("lesson_type", LESSON_TYPE);
+
+      return new Response(JSON.stringify({
+        ok: true, progress: up, progress_summary: await lessonProgressSummary(email),
+      }), { headers: jsonHeaders });
+    }
+
+    // ---- VOCABULARY NOTEBOOK ----
+    if (body.mode === "notebook") {
+      const f = body.filters || {};
+      let q = supabase
+        .from("user_vocab_progress")
+        .select("*, lesson_curriculum!inner(word, lemma, part_of_speech, cefr_level, category, seq)")
+        .eq("user_email", email);
+      if (f.status) q = q.eq("status", f.status);
+      if (f.pos) q = q.eq("lesson_curriculum.part_of_speech", f.pos);
+      if (f.level) q = q.eq("lesson_curriculum.cefr_level", f.level);
+      if (f.category) q = q.eq("lesson_curriculum.category", f.category);
+      const { data: rows, error: nbErr } = await q.order("last_reviewed_at", { ascending: false, nullsFirst: false });
+      if (nbErr) {
+        return new Response(JSON.stringify({ error: nbErr.message }), { status: 500, headers: jsonHeaders });
+      }
+      return new Response(JSON.stringify({
+        words: rows || [], summary: await lessonProgressSummary(email),
+      }), { headers: jsonHeaders });
     }
 
     // ---- BACKGROUND TAGGING MODE ----
