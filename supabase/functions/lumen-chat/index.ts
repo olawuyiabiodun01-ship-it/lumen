@@ -27,6 +27,7 @@ import {
   type CurriculumRow,
   type ProgressRow,
 } from "./lesson.ts";
+import { isEntitled } from "../_shared/billing.ts";
 
 // EdgeRuntime exists as a real global in Supabase's runtime; this declaration
 // just keeps editors/type-checkers from flagging it as unknown.
@@ -127,21 +128,47 @@ Deno.serve(async (req) => {
 
     const email = userData.user.email.toLowerCase();
 
-    // The real gate: is this person on your approved list?
-    const { data: approved, error: approvedErr } = await supabase
-      .from("approved_users")
-      .select("email")
-      .eq("email", email)
+    // The real gate: a valid subscription entitles the user. Enforced here, on
+    // every request, so access is denied in real time the moment a subscription
+    // lapses — even if the browser still holds a valid (1-hour) JWT. The
+    // approved_users table is kept as a manual override for admins, comps, and
+    // testers, so they never need a paid subscription.
+    const { data: sub } = await supabase
+      .from("subscriptions")
+      .select("status, current_period_end")
+      .eq("user_id", userData.user.id)
       .maybeSingle();
+    const entitlement = isEntitled(sub, new Date());
 
-    if (approvedErr || !approved) {
+    let allowed = entitlement.entitled;
+    if (!allowed) {
+      const { data: approved } = await supabase
+        .from("approved_users").select("email").eq("email", email).maybeSingle();
+      allowed = !!approved;
+    }
+
+    if (!allowed) {
+      // 402 Payment Required → the frontend routes to the paywall / resubscribe
+      // screen based on `state` ('none' = never subscribed, 'expired' = lapsed).
       return new Response(
-        JSON.stringify({ error: "not approved yet — ask the admin to add this email" }),
-        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        JSON.stringify({ error: "subscription_required", state: entitlement.state }),
+        { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 
     const body = await req.json();
+
+    // ---- ENTITLEMENT PING ----
+    // Cheap "am I allowed in?" check the frontend calls to pick a screen. Reaching
+    // here means the gate above already passed (subscription OR approved_users
+    // override), so the answer is always yes; `state` lets the UI show a grace
+    // banner when a subscription is in its dunning window.
+    if (body.mode === "entitlement") {
+      return new Response(
+        JSON.stringify({ ok: true, state: entitlement.state }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
     // ---- TEXT-TO-SPEECH MODE ----
     // Converts one sentence to natural multilingual speech via ElevenLabs, with

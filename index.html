@@ -62,6 +62,8 @@
   .login-screen{ align-items:center; justify-content:center; text-align:center; }
   .login-card{
     width:100%;
+    max-width: 380px;
+    margin: 0 auto;
     background: var(--panel);
     border: 1px solid var(--panel-edge);
     border-radius: var(--radius);
@@ -134,6 +136,34 @@
     gap: 10px;
   }
   #googleBtn:hover{ background: #f3f3f3; }
+
+  /* ===== PAYWALL / SUBSCRIPTION ===== */
+  .trial-badge{
+    display:inline-block; margin: 2px 0 10px; padding: 4px 12px; border-radius: 999px;
+    background: rgba(63,224,232,0.12); color: var(--cyan);
+    font-family:'JetBrains Mono', monospace; font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .price-row{ display:flex; align-items:baseline; justify-content:center; gap:6px; margin: 6px 0 4px; }
+  .price-row .amount{ font-family:'Space Grotesk', sans-serif; font-size: 34px; font-weight:700; color: var(--text); }
+  .price-row .per{ color: var(--text-dim); font-size: 13px; }
+  .paywall-features{ list-style:none; text-align:left; margin: 16px auto 20px; max-width: 260px; display:grid; gap:9px; }
+  .paywall-features li{ color: var(--text); font-size: 13.5px; display:flex; gap:9px; align-items:flex-start; }
+  .paywall-features li::before{ content:'✓'; color: var(--cyan); font-weight:700; }
+  .subscribe-btn{
+    width:100%; height: 44px; border-radius: 999px; border:none; cursor:pointer;
+    background: var(--cyan); color: var(--bg-deep);
+    font-family:'Space Grotesk', sans-serif; font-weight:500; font-size: 14.5px;
+  }
+  .subscribe-btn:disabled{ opacity:0.5; cursor:not-allowed; }
+  .auth-foot{ margin-top: 16px; color: var(--text-dim); font-size: 11.5px; line-height:1.5; }
+  .auth-foot a, .text-link-inline{ color: var(--text-dim); text-decoration: underline; cursor:pointer; background:none; border:none; font:inherit; padding:0; }
+  .auth-foot a:hover, .text-link-inline:hover{ color: var(--text); }
+  .expiry-banner{
+    margin: 0 0 10px; padding: 9px 14px; border-radius: 12px; text-align:center;
+    background: rgba(255,199,115,0.12); border:1px solid rgba(255,199,115,0.3);
+    color: var(--amber); font-size: 12.5px;
+  }
+  .expiry-banner[hidden]{ display:none; }
 
   header{
     display:flex;
@@ -674,11 +704,12 @@
   <!-- ====== LOGIN GATE ====== -->
   <div class="login-screen" id="loginScreen">
     <div class="login-card">
-      <span class="eyebrow">access</span>
+      <span class="eyebrow">your german companion</span>
       <h1>Lumen</h1>
-      <p class="login-copy">Ask the admin to add your email to the approved list first, then sign in below with a magic link — no password needed.</p>
+      <span class="trial-badge">7-day free trial</span>
+      <p class="login-copy">Sign in to begin. New here? You'll start your free trial in the next step — cancel anytime.</p>
       <input id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" />
-      <button id="loginBtn">send magic link</button>
+      <button id="loginBtn">continue with email</button>
       <p class="login-status" id="loginStatus"></p>
       <div class="login-divider">or</div>
       <button id="googleBtn">
@@ -690,6 +721,27 @@
         </svg>
         Sign in with Google
       </button>
+      <p class="auth-foot">By continuing you agree to the terms of use. We never charge without showing you the price first.</p>
+    </div>
+  </div>
+
+  <!-- ====== PAYWALL / SUBSCRIBE ====== -->
+  <div class="login-screen" id="paywallScreen" hidden>
+    <div class="login-card">
+      <span class="eyebrow" id="paywallEyebrow">start learning</span>
+      <h1 id="paywallHeading">Start your free trial</h1>
+      <span class="trial-badge" id="paywallBadge">7 days free, then</span>
+      <!-- Display price only — the real amount is set on your Stripe Price. Keep them in sync. -->
+      <div class="price-row"><span class="amount" id="paywallPrice">€9.99</span><span class="per">/ month</span></div>
+      <ul class="paywall-features">
+        <li>Daily German lesson with a native voice</li>
+        <li>Hands-free conversation practice</li>
+        <li>Gentle corrections &amp; spaced repetition</li>
+        <li>Your personal vocabulary notebook</li>
+      </ul>
+      <button class="subscribe-btn" id="subscribeBtn">Start 7-day free trial</button>
+      <p class="login-status" id="paywallStatus"></p>
+      <p class="auth-foot">Cancel anytime in one click. <button class="text-link-inline" id="paywallSignOut">sign out</button></p>
     </div>
   </div>
 
@@ -710,6 +762,7 @@
           <button class="header-lesson-btn" id="lessonBtn">today's lesson</button>
           <button class="header-lesson-btn" id="notebookBtn">notebook</button>
           <button class="reset-link" id="resetBtn">forget our chats</button>
+          <button class="reset-link" id="manageBtn">manage subscription</button>
           <button class="reset-link" id="signOutBtn">sign out</button>
           <button class="reset-link" id="adminBtn" hidden>usage</button>
         </div>
@@ -760,6 +813,8 @@
         <div id="notebookBody"><p class="lesson-empty">Loading…</p></div>
       </div>
     </div>
+
+    <div class="expiry-banner" id="graceBanner" hidden></div>
 
     <main class="stage">
       <div class="core-wrap" id="coreWrap">
@@ -824,6 +879,7 @@
 
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   const EDGE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lumen-chat';
+  const STRIPE_CHECKOUT_URL = SUPABASE_URL + '/functions/v1/stripe-checkout';
 
   // Purely for showing/hiding the "usage" button — the real security check
   // happens server-side in the Edge Function regardless of this.
@@ -848,6 +904,13 @@
   const unsupportedNote = document.getElementById('unsupportedNote');
   const resetBtn = document.getElementById('resetBtn');
   const signOutBtn = document.getElementById('signOutBtn');
+  const paywallScreen = document.getElementById('paywallScreen');
+  const subscribeBtn = document.getElementById('subscribeBtn');
+  const paywallStatus = document.getElementById('paywallStatus');
+  const paywallSignOut = document.getElementById('paywallSignOut');
+  const paywallHeading = document.getElementById('paywallHeading');
+  const paywallEyebrow = document.getElementById('paywallEyebrow');
+  const paywallBadge = document.getElementById('paywallBadge');
   const adminBtn = document.getElementById('adminBtn');
   const adminModal = document.getElementById('adminModal');
   const adminBody = document.getElementById('adminBody');
@@ -887,20 +950,117 @@
       session = newSession;
       updateAuthUI();
     });
-    updateAuthUI();
+    await updateAuthUI();
+    handleCheckoutReturn();
   }
 
-  function updateAuthUI(){
-    if (session){
-      loginScreen.setAttribute('hidden', '');
-      appEl.removeAttribute('hidden');
-      const isAdmin = (session.user?.email || '').toLowerCase() === ADMIN_EMAIL;
-      adminBtn.toggleAttribute('hidden', !isAdmin);
-    } else {
-      loginScreen.removeAttribute('hidden');
-      appEl.setAttribute('hidden', '');
+  // After returning from Stripe Checkout, the subscription webhook can land a
+  // moment later — so if entitlement isn't active yet, re-check a few times
+  // before giving up. Also strips the query param so a refresh is clean.
+  function handleCheckoutReturn(){
+    const params = new URLSearchParams(location.search);
+    if (params.get('checkout') !== 'success') return;
+    history.replaceState({}, '', location.pathname);
+    if (paywallStatus) paywallStatus.textContent = 'activating your subscription…';
+    let tries = 0;
+    const poll = setInterval(async () => {
+      tries++;
+      await updateAuthUI();
+      const ok = entitlementState && entitlementState !== 'none' && entitlementState !== 'expired';
+      if (ok || tries >= 6) clearInterval(poll);
+    }, 1500);
+  }
+
+  // Which of the three screens is visible: 'login' | 'paywall' | 'app'.
+  function showScreen(which){
+    loginScreen.toggleAttribute('hidden', which !== 'login');
+    paywallScreen.toggleAttribute('hidden', which !== 'paywall');
+    appEl.toggleAttribute('hidden', which !== 'app');
+  }
+
+  let entitlementState = 'none';
+
+  // Server-authoritative entitlement check. A 200 means allowed (covers both a
+  // valid subscription AND the approved_users comp/admin override); a 402 means
+  // denied, with a `state` telling us which paywall copy to show. On any other
+  // error we stay optimistic and let per-request 402s catch a real lapse, so a
+  // transient hiccup never locks a paying user out.
+  async function fetchEntitlement(){
+    try{
+      const res = await fetch(EDGE_FUNCTION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ mode: 'entitlement' })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 402) return { entitled: false, state: j.state || 'none' };
+      if (res.ok) return { entitled: true, state: j.state || 'active' };
+      return { entitled: true, state: 'active' };
+    }catch(e){ console.error('entitlement check failed:', e); return { entitled: true, state: 'active' }; }
+  }
+
+  function renderPaywall(state){
+    const expired = state === 'expired' || state === 'grace';
+    paywallEyebrow.textContent = expired ? 'welcome back' : 'start learning';
+    paywallHeading.textContent = expired ? 'Your subscription has ended' : 'Start your free trial';
+    paywallBadge.textContent = expired ? 'resubscribe to continue' : '7 days free, then';
+    subscribeBtn.textContent = expired ? 'Resubscribe' : 'Start 7-day free trial';
+  }
+  function goToPaywall(state){
+    entitlementState = state || 'expired';
+    renderPaywall(entitlementState);
+    showScreen('paywall');
+  }
+
+  async function updateAuthUI(){
+    if (!session){ showScreen('login'); return; }
+    const isAdmin = (session.user?.email || '').toLowerCase() === ADMIN_EMAIL;
+    adminBtn.toggleAttribute('hidden', !isAdmin);
+    const ent = await fetchEntitlement();
+    entitlementState = ent.state;
+    if (ent.entitled){ showScreen('app'); maybeShowGraceBanner(); }
+    else goToPaywall(ent.state);
+  }
+
+  // Redirect to a Stripe-hosted page. `action`: 'checkout' (start/resubscribe)
+  // or 'portal' (self-serve manage/cancel). The card is entered on Stripe, never
+  // here — the browser only ever receives a redirect URL.
+  async function startCheckout(action){
+    const isCheckout = (action || 'checkout') === 'checkout';
+    if (isCheckout){ subscribeBtn.disabled = true; paywallStatus.textContent = 'opening secure checkout…'; }
+    try{
+      const res = await fetch(STRIPE_CHECKOUT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ action: action || 'checkout' })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.url) throw new Error(j.error || ('checkout failed (' + res.status + ')'));
+      window.location.href = j.url;
+    }catch(e){
+      console.error('checkout failed:', e);
+      if (isCheckout){ paywallStatus.textContent = 'Something went wrong. Please try again.'; subscribeBtn.disabled = false; }
+      else alert('Could not open the billing portal. Please try again.');
     }
   }
+  subscribeBtn.addEventListener('click', () => startCheckout('checkout'));
+  paywallSignOut.addEventListener('click', async () => { await sb.auth.signOut(); });
+
+  // Gentle in-app banner while a subscription is in its dunning grace window.
+  function maybeShowGraceBanner(){
+    const b = document.getElementById('graceBanner');
+    if (!b) return;
+    if (entitlementState === 'grace'){
+      b.textContent = "Your last payment didn't go through — tap to update your card and keep access.";
+      b.hidden = false;
+    } else {
+      b.hidden = true;
+    }
+  }
+  const graceBannerEl = document.getElementById('graceBanner');
+  if (graceBannerEl) graceBannerEl.addEventListener('click', () => startCheckout('portal'));
+  const manageBtn = document.getElementById('manageBtn');
+  if (manageBtn) manageBtn.addEventListener('click', () => startCheckout('portal'));
 
   loginBtn.addEventListener('click', async () => {
     const email = loginEmail.value.trim();
@@ -1497,6 +1657,13 @@
         })
       });
 
+      if (res.status === 402){
+        // Subscription lapsed mid-session → route to the paywall / resubscribe.
+        const j = await res.json().catch(() => ({}));
+        setStatus('idle');
+        goToPaywall(j.state);
+        return;
+      }
       if (res.status === 403){
         appendMessage('system', "this email isn't approved yet — ask the admin");
         setStatus('idle');
@@ -1681,6 +1848,11 @@
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
       body: JSON.stringify(payload)
     });
+    if (res.status === 402){
+      const j = await res.json().catch(() => ({}));
+      goToPaywall(j.state);
+      throw new Error('subscription_required');
+    }
     if (!res.ok){
       const t = await res.text().catch(() => '');
       throw new Error('lesson api ' + res.status + ': ' + t.slice(0, 160));

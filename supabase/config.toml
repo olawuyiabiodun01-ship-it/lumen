@@ -385,6 +385,12 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# The Stripe webhook is called by Stripe, not by a signed-in user, so it carries
+# no Supabase JWT. It authenticates the caller by verifying the Stripe signature
+# itself, so JWT verification at the gateway must be turned off for it.
+[functions.stripe-webhook]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
