@@ -1740,7 +1740,40 @@
     if (e.key === 'Enter') sendMessage(textInput.value);
   });
 
+  // ---------- iOS AUDIO UNLOCK ----------
+  // iPhone Safari blocks any sound that isn't started inside a user gesture, which
+  // silences LUMEN's TTS (lesson audio plays after a fetch, and chat replies play
+  // after the AI answers — neither is "in" a tap). Playing a silent clip and priming
+  // speechSynthesis inside the first interaction "unlocks" audio for the rest of the
+  // session, so later programmatic playback is allowed. Harmless on desktop browsers,
+  // which don't impose this restriction.
+  let audioUnlocked = false;
+  function unlockAudioForIOS(){
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    try {
+      // A 0-sample silent WAV — playing it in-gesture activates HTML5 <audio> for the session.
+      const silent = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAEAAQBErAAAiFgBAAIAEABkYXRhAAAAAAA=');
+      silent.play().then(() => { try { silent.pause(); } catch(_e){} }).catch(() => {});
+    } catch(e){}
+    // Resume the Web Audio context if the mic visualizer already created one.
+    try { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch(e){}
+    // Prime the browser-voice fallback (speechSynthesis) — iOS needs its first
+    // utterance to come from a gesture too.
+    try {
+      if ('speechSynthesis' in window){
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0;
+        speechSynthesis.speak(u);
+      }
+    } catch(e){}
+  }
+  // Unlock on the very first interaction anywhere, whatever it happens to be.
+  document.addEventListener('pointerdown', unlockAudioForIOS, { once: true });
+  document.addEventListener('touchend', unlockAudioForIOS, { once: true });
+
   wakeOverlay.addEventListener('click', () => {
+    unlockAudioForIOS();
     wakeOverlay.setAttribute('hidden', '');
     lastActivityAt = Date.now();
 
