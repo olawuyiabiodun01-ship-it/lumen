@@ -46,8 +46,9 @@ LUMEN/
 ├── README.md                    → this file
 ├── DEPLOY.md                    → full step-by-step setup instructions
 └── supabase/                     → used by the Supabase CLI, not served publicly
-    ├── setup.sql                    → creates approved_users
+    ├── lumen-setup.sql              → creates approved_users
     ├── mistake-log-setup.sql        → creates mistake_log
+    ├── migrations/                  → TTS audio cache + Daily Lesson tables
     └── functions/lumen-chat/index.ts → the Edge Function, deployed via CLI
 ```
 
@@ -55,7 +56,7 @@ LUMEN/
 
 Full instructions are in `DEPLOY.md`. Short version:
 
-1. Run `setup.sql` and `mistake-log-setup.sql` in Supabase's SQL Editor
+1. Run `lumen-setup.sql`, `mistake-log-setup.sql`, and the files in `supabase/migrations/` in Supabase's SQL Editor
 2. Deploy the Edge Function: `supabase functions deploy lumen-chat`
 3. Set your Anthropic key as a secret: `supabase secrets set ANTHROPIC_API_KEY=...`
 4. Configure custom SMTP (e.g. Resend) under Supabase → Authentication → SMTP Settings, so login emails actually send — and make sure the sender address is on a **verified domain**, or only your own email will ever receive a login link

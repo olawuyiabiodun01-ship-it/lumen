@@ -11,10 +11,15 @@ per token on your own account), and Node.js installed for the Supabase CLI.
 ## 1. Create the Supabase project
 Go to supabase.com → New project. Pick any name/region. Wait ~2 min for it to spin up.
 
-## 2. Create the approved-users table
-Dashboard → SQL Editor → New query → paste the contents of `supabase/setup.sql`
-→ Run. Edit the seed emails first, or just run it empty and add people via
-Table Editor → `approved_users` → Insert row, anytime, no redeploy needed.
+## 2. Create the tables
+Dashboard → SQL Editor → New query → paste the contents of
+`supabase/lumen-setup.sql` → Run. Then do the same, one at a time, for:
+- `supabase/mistake-log-setup.sql` — the recurring-mistake log;
+- every file in `supabase/migrations/` — the TTS audio cache and the Daily
+  Lesson tables (run them in filename order).
+
+Edit the seed emails in `lumen-setup.sql` first, or just run it and add people
+via Table Editor → `approved_users` → Insert row, anytime, no redeploy needed.
 
 ## 3. Install the Supabase CLI and link your project
 ```bash
@@ -32,11 +37,16 @@ exact path in your linked project, then:
 supabase functions deploy lumen-chat
 ```
 
-## 5. Set your Anthropic key as a secret
-Run this yourself in your own terminal — never paste your real key into a
+## 5. Set your API keys as secrets
+Run these yourself in your own terminal — never paste a real key into a
 chat or commit it to a repo:
 ```bash
 supabase secrets set ANTHROPIC_API_KEY=sk-ant-your-real-key-here
+```
+Voice (ElevenLabs text-to-speech) also needs its own key. Without it, chat and
+lessons still work but spoken playback falls back to the browser's built-in voice:
+```bash
+supabase secrets set ELEVENLABS_API_KEY=your-elevenlabs-key-here
 ```
 
 ## 6. Get your project's URL and anon key
