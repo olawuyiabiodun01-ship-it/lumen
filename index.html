@@ -371,6 +371,26 @@
   #app[data-status="speaking"] .core-svg{ filter: hue-rotate(-28deg) saturate(1.45); }
   #app[data-status="speaking"] .blob{ animation: breathe 0.6s ease-in-out infinite; }
 
+  /* Companion Phase 1: placeholder animations for the two new affect states.
+     These are stand-ins driven by the PlaceholderAvatarProvider until a real
+     avatar provider (Live2D / RPM / Three.js) is chosen in Phase 2. */
+  @keyframes celebrate{
+    0%{ transform: scale(1) rotate(0); }
+    25%{ transform: scale(1.14) rotate(-4deg); }
+    50%{ transform: scale(1.06) rotate(3deg); }
+    75%{ transform: scale(1.12) rotate(-2deg); }
+    100%{ transform: scale(1) rotate(0); }
+  }
+  @keyframes encourage{
+    0%,100%{ transform: scale(1) translateY(0); }
+    50%{ transform: scale(1.05) translateY(-3px); }
+  }
+  #app[data-status="celebrating"] .core-svg{ filter: hue-rotate(-50deg) saturate(1.6) brightness(1.15); }
+  #app[data-status="celebrating"] .blob{ animation: celebrate 0.9s ease-in-out infinite; transform-origin: 120px 120px; }
+  #app[data-status="celebrating"] .wave-bar{ background: var(--pink); }
+  #app[data-status="encouraging"] .core-svg{ filter: hue-rotate(20deg) saturate(1.25) brightness(1.08); }
+  #app[data-status="encouraging"] .blob{ animation: encourage 1.6s ease-in-out infinite; transform-origin: 120px 120px; }
+
   .wake-overlay{
     position:absolute; inset:0;
     border-radius: 50%;
@@ -645,6 +665,8 @@
     <p class="hint" id="unsupportedNote" hidden>Voice input isn't available in this browser. Chrome or Edge works best — you can still type below.</p>
   </div>
 
+<!-- Companion architecture (window.Lumen) — must load before the main app script below. -->
+<script src="avatar.js"></script>
 <script>
 (function(){
   // ====== FILL THESE IN from Supabase: Project Settings -> API ======
@@ -899,17 +921,33 @@
     adminModal.setAttribute('hidden', '');
   });
 
+  // ---------- COMPANION AVATAR ----------
+  // The companion architecture (AvatarStateMachine / AvatarProvider /
+  // PlaceholderAvatarProvider / LipSyncEngine / NullLipSyncEngine /
+  // AvatarController) lives in avatar.js, loaded before this script and
+  // exposed as `window.Lumen`. setStatus() below is the thin integration
+  // shim; if avatar.js failed to load it degrades to writing data-status
+  // directly so chat, mic and TTS remain fully usable.
+
   // ---------- UI HELPERS ----------
   const labels = {
     idle: { en: 'ready', de: 'bereit' },
     listening: { en: 'listening…', de: 'ich höre…' },
     thinking: { en: 'thinking…', de: 'denke nach…' },
-    speaking: { en: 'speaking…', de: 'spricht…' }
+    speaking: { en: 'speaking…', de: 'spricht…' },
+    celebrating: { en: 'nice! 🎉', de: 'super! 🎉' },
+    encouraging: { en: 'keep going…', de: 'weiter so…' }
   };
 
+  // setStatus is the thin shim over the companion AvatarController (in
+  // avatar.js, via window.Lumen): the controller owns the avatar's
+  // `data-status`; setStatus only adds the human-readable status caption.
+  // Fallback: if avatar.js failed to load, write data-status directly so
+  // the app stays fully usable without the companion layer.
   function setStatus(s){
-    appEl.dataset.status = s;
-    statusText.textContent = labels[s][micLang];
+    if (window.Lumen && window.Lumen.avatar) window.Lumen.avatar.to(s);
+    else appEl.dataset.status = s;
+    statusText.textContent = (labels[s] || labels.idle)[micLang];
   }
 
   function setMicLang(l){
