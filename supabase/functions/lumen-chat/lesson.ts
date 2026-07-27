@@ -300,18 +300,30 @@ export function buildLessonContentPrompt(
   "prepositions": [ { "form": string, "usage": string, "example": string } ],
   "cases": [ { "case": string, "explanation": string, "example": string } ],
   "common_mistakes": [ { "wrong": string, "right": string, "why": string } ],
-  "quiz": [ { "type": "mcq"|"fill"|"correct"|"translate"|"listen", "question": string, "options": string[], "answer": string, "explanation": string } ]
+  "reading": { "title": string, "de": string, "en": string },   // a 3-6 sentence passage OR mini-dialogue that naturally uses the word, plus a faithful English translation
+  "grammar_explainer": string,   // 2-4 sentences of plain-English, textbook-style explanation of the key grammar point this word illustrates, using the word as the example
+  "quiz": [ { "type": "mcq"|"fill"|"correct"|"translate"|"listen", "question": string, "options": string[], "answer": string, "explanation": string } ],
+  "exercises": [                 // a graded workbook of 6-8 items, mixed types (below). Keep them level-appropriate.
+    { "type": "fill_blank", "prompt": string, "answer": string, "hint": string },        // prompt contains a ___ blank; answer fills it
+    { "type": "reorder", "prompt": string, "words": string[], "answer": string },         // words = the correct sentence's tokens in SCRAMBLED order; answer = the correct sentence
+    { "type": "match", "prompt": string, "pairs": [ { "de": string, "en": string } ] },   // 3-5 German↔English pairs to match
+    { "type": "conjugate", "prompt": string, "answer": string },                          // e.g. prompt "ich ___ (gehen)"; answer "gehe"
+    { "type": "translate", "prompt": string, "answer": string }                           // prompt = English sentence; answer = its German translation
+  ]
 }`;
 
   const user =
-    `Create the lesson JSON for the German ${row.part_of_speech} "${row.word}" ` +
+    `Create a rich, textbook-chapter lesson as JSON for the German ${row.part_of_speech} "${row.word}" ` +
     `(lemma "${row.lemma}", level ${row.cefr_level}, topic "${row.category ?? ""}").\n\n` +
     `Include ONLY the sections that fit the part of speech: use "conjugation" for verbs, ` +
-    `"noun" for nouns, "adjective" for adjectives; omit the ones that don't apply. Provide ` +
-    `5-6 example sentences across different tenses, 8-15 related words, and 5-10 mixed quiz ` +
-    `questions (multiple choice, fill-in-the-blank, sentence correction, translation, and a ` +
-    `listening item). Every "mcq" item must include an "options" array and its "answer" must ` +
-    `be one of the options.\n\nReturn ONLY this JSON shape:\n${schema}`;
+    `"noun" for nouns, "adjective" for adjectives; omit the ones that don't apply. Make it feel ` +
+    `like a real German coursebook chapter: a short "reading" passage or dialogue that uses the word ` +
+    `in context, a plain-English "grammar_explainer" for the key point, 5-6 worked "examples" across ` +
+    `tenses, 8-15 "related" words, a 5-10 item "quiz", and a 6-8 item "exercises" workbook mixing ` +
+    `fill_blank, reorder, match, conjugate, and translate. Every "mcq" quiz item must include an ` +
+    `"options" array whose "answer" is one of the options; every exercise must include its "answer" ` +
+    `(match uses "pairs"). Keep all German correct, natural, and at the ${row.cefr_level} level.\n\n` +
+    `Return ONLY this JSON shape:\n${schema}`;
 
   return { system, user };
 }

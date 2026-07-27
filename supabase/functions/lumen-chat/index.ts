@@ -347,8 +347,10 @@ Deno.serve(async (req) => {
             "anthropic-version": "2023-06-01",
           },
           body: JSON.stringify({
-            model: "claude-sonnet-4-6",
-            max_tokens: 2200,
+            // Haiku 4.5 is much faster than Sonnet for this structured generation,
+            // which is what cut the first-open latency; the content is cached after.
+            model: "claude-haiku-4-5-20251001",
+            max_tokens: 3500,
             system,
             messages: [{ role: "user", content: user }],
           }),

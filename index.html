@@ -86,14 +86,15 @@
     width:100%;
     height: 42px;
     border-radius: 999px;
-    border: none;
-    background: var(--cyan);
-    color: var(--bg-deep);
+    border: 1px solid var(--panel-edge);
+    background: transparent;
+    color: var(--text);
     font-family:'Space Grotesk', sans-serif;
     font-weight: 500;
     font-size: 14px;
     cursor:pointer;
   }
+  #loginBtn:hover{ border-color: var(--violet); }
   #loginBtn:disabled{ opacity: 0.5; cursor:not-allowed; }
   .login-status{
     font-family:'JetBrains Mono', monospace;
@@ -697,6 +698,58 @@
     cursor:pointer; padding:0;
   }
   .header-lesson-btn:hover{ color: var(--text); }
+
+  /* ===== HEADER DROPDOWN MENU ===== */
+  .menu-wrap{ position: relative; }
+  .menu-btn{
+    width: 34px; height: 34px; border-radius: 10px; cursor:pointer;
+    border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text-dim);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .menu-btn:hover{ color: var(--text); border-color: var(--violet); }
+  .menu-dropdown{
+    position: absolute; right: 0; top: 40px; z-index: 40;
+    min-width: 210px; padding: 6px;
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 14px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.5);
+    display:flex; flex-direction: column; gap: 1px;
+  }
+  .menu-dropdown[hidden]{ display:none; }
+  .menu-item{
+    text-align:left; padding: 9px 12px; border-radius: 9px; border:none; cursor:pointer;
+    background: transparent; color: var(--text); font-family:'Inter',sans-serif; font-size: 13.5px;
+  }
+  .menu-item:hover{ background: rgba(124,108,240,0.16); }
+  .menu-item[hidden]{ display:none; }
+  .menu-sep{ height:1px; background: var(--panel-edge); margin: 5px 4px; }
+
+  /* ===== TEXTBOOK LESSON SECTIONS ===== */
+  .reading-box{
+    background: var(--bg); border:1px solid var(--panel-edge); border-radius: 12px; padding: 14px;
+  }
+  .reading-box .r-title{ font-family:'Space Grotesk',sans-serif; font-size: 14px; margin-bottom: 8px; display:flex; align-items:center; gap:8px; }
+  .reading-box .r-de{ font-size: 14.5px; line-height: 1.6; color: var(--text); white-space: pre-line; }
+  .reading-box .r-en{ font-size: 12.5px; line-height: 1.55; color: var(--text-dim); margin-top: 8px; white-space: pre-line; }
+  .grammar-explainer{ font-size: 13.5px; line-height: 1.6; color: var(--text); }
+  .ex-block{ padding: 12px 0; border-bottom: 1px solid var(--panel-edge); }
+  .ex-block:last-child{ border-bottom:none; }
+  .ex-kind{ color: var(--violet); font-size: 10.5px; font-family:'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:.05em; }
+  .ex-prompt{ font-size: 13.5px; margin: 5px 0 8px; color: var(--text); }
+  .ex-tokens{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .ex-token{ padding: 5px 10px; border-radius: 8px; border:1px solid var(--panel-edge); background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer; }
+  .ex-token:hover{ border-color: var(--violet); }
+  .ex-match{ display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .ex-match .col{ display:flex; flex-direction:column; gap:6px; }
+  .ex-match-item{ padding: 8px 10px; border-radius:9px; border:1px solid var(--panel-edge); background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer; text-align:left; }
+  .ex-match-item.sel{ border-color: var(--violet); background: rgba(124,108,240,0.14); }
+  .ex-match-item.done{ opacity: .5; cursor:default; border-color:#4bbf7b; }
+  /* lesson loading skeleton */
+  .lesson-skeleton{ padding: 4px 0; }
+  .skel-word{ height: 30px; width: 45%; border-radius: 8px; margin-bottom: 12px; }
+  .skel-sec{ margin-top: 18px; display:grid; gap: 9px; }
+  .skel-bar, .skel-word{ background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.11) 37%, rgba(255,255,255,0.05) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
+  .skel-bar{ height: 12px; border-radius: 6px; }
+  @keyframes shimmer{ 0%{ background-position: 100% 0; } 100%{ background-position: 0 0; } }
 </style>
 </head>
 <body>
@@ -707,11 +760,7 @@
       <span class="eyebrow">your german companion</span>
       <h1>Lumen</h1>
       <span class="trial-badge">7-day free trial</span>
-      <p class="login-copy">Sign in to begin. New here? You'll start your free trial in the next step — cancel anytime.</p>
-      <input id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" />
-      <button id="loginBtn">continue with email</button>
-      <p class="login-status" id="loginStatus"></p>
-      <div class="login-divider">or</div>
+      <p class="login-copy">Sign in to begin — it only takes a second.</p>
       <button id="googleBtn">
         <svg width="18" height="18" viewBox="0 0 18 18">
           <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84c-.21 1.13-.85 2.09-1.81 2.73v2.27h2.92c1.71-1.57 2.69-3.88 2.69-6.64z"/>
@@ -719,8 +768,12 @@
           <path fill="#FBBC05" d="M3.97 10.7c-.18-.54-.28-1.11-.28-1.7s.1-1.16.28-1.7V4.96H.96C.35 6.18 0 7.55 0 9s.35 2.82.96 4.04l3.01-2.34z"/>
           <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0 5.48 0 2.44 2.02.96 4.96l3.01 2.34C4.68 5.16 6.66 3.58 9 3.58z"/>
         </svg>
-        Sign in with Google
+        Continue with Google
       </button>
+      <div class="login-divider">or use email</div>
+      <input id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" />
+      <button id="loginBtn">Email me a sign-in link</button>
+      <p class="login-status" id="loginStatus"></p>
       <p class="auth-foot">By continuing you agree to the terms of use. We never charge without showing you the price first.</p>
     </div>
   </div>
@@ -758,13 +811,23 @@
           <button class="lang-btn active" data-lang="de" id="langDe">DE</button>
         </div>
         <span class="mic-lang-caption">mic hears this</span>
-        <div class="text-link-row">
-          <button class="header-lesson-btn" id="lessonBtn">today's lesson</button>
-          <button class="header-lesson-btn" id="notebookBtn">notebook</button>
-          <button class="reset-link" id="resetBtn">forget our chats</button>
-          <button class="reset-link" id="manageBtn">manage subscription</button>
-          <button class="reset-link" id="signOutBtn">sign out</button>
-          <button class="reset-link" id="adminBtn" hidden>usage</button>
+        <div class="menu-wrap">
+          <button class="menu-btn" id="menuBtn" aria-haspopup="true" aria-expanded="false" aria-label="menu">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <rect x="2" y="4" width="14" height="1.6" rx="0.8" fill="currentColor"/>
+              <rect x="2" y="8.2" width="14" height="1.6" rx="0.8" fill="currentColor"/>
+              <rect x="2" y="12.4" width="14" height="1.6" rx="0.8" fill="currentColor"/>
+            </svg>
+          </button>
+          <div class="menu-dropdown" id="menuDropdown" hidden role="menu">
+            <button class="menu-item" id="lessonBtn" role="menuitem">Today's lesson</button>
+            <button class="menu-item" id="notebookBtn" role="menuitem">Vocabulary notebook</button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" id="manageBtn" role="menuitem">Manage subscription</button>
+            <button class="menu-item" id="resetBtn" role="menuitem">Forget our chats</button>
+            <button class="menu-item" id="signOutBtn" role="menuitem">Sign out</button>
+            <button class="menu-item" id="adminBtn" role="menuitem" hidden>Usage (admin)</button>
+          </div>
         </div>
       </div>
     </header>
@@ -1061,6 +1124,21 @@
   if (graceBannerEl) graceBannerEl.addEventListener('click', () => startCheckout('portal'));
   const manageBtn = document.getElementById('manageBtn');
   if (manageBtn) manageBtn.addEventListener('click', () => startCheckout('portal'));
+
+  // ---- Header dropdown menu ----
+  const menuBtn = document.getElementById('menuBtn');
+  const menuDropdown = document.getElementById('menuDropdown');
+  function closeMenu(){ menuDropdown.hidden = true; menuBtn.setAttribute('aria-expanded', 'false'); }
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = menuDropdown.hidden;
+    menuDropdown.hidden = !willOpen;
+    menuBtn.setAttribute('aria-expanded', String(willOpen));
+  });
+  menuDropdown.addEventListener('click', () => closeMenu()); // any item choice closes the menu
+  document.addEventListener('click', (e) => {
+    if (!menuDropdown.hidden && !e.target.closest('.menu-wrap')) closeMenu();
+  });
 
   loginBtn.addEventListener('click', async () => {
     const email = loginEmail.value.trim();
@@ -2083,6 +2161,47 @@
       '</div><div class="score-tile" style="margin-top:10px"><div class="label">Overall mastery</div><div class="val">'+pct(scores.overall)+'</div></div></div>';
   }
 
+  // Textbook-style sections.
+  function renderReading(r){
+    if (!r || (!r.de && !r.en && !r.title)) return '';
+    return '<div class="lesson-section"><h3>Reading</h3><div class="reading-box">' +
+      (r.title ? '<div class="r-title">'+playDot(r.de || r.title)+esc(r.title)+'</div>' : '') +
+      (r.de ? '<div class="r-de">'+esc(r.de)+'</div>' : '') +
+      (r.en ? '<div class="r-en">'+esc(r.en)+'</div>' : '') +
+      '</div></div>';
+  }
+  function renderGrammarExplainer(text){
+    if (!text) return '';
+    return '<div class="lesson-section"><h3>Grammar in focus</h3><p class="grammar-explainer">'+esc(text)+'</p></div>';
+  }
+  function shuffle(arr){ const a = arr.slice(); for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+  function renderExercises(exercises){
+    if (!exercises || !exercises.length) return '';
+    const items = exercises.map((ex, i) => {
+      const kind = (ex.type || 'exercise').replace(/_/g,' ');
+      let body = '';
+      if (ex.type === 'match'){
+        const pairs = ex.pairs || [];
+        const en = shuffle(pairs.map((p, idx) => ({ t: p.en, idx })));
+        body = '<div class="ex-match" data-xi="'+i+'">' +
+          '<div class="col">' + pairs.map((p, idx) => '<button class="ex-match-item" data-side="de" data-xi="'+i+'" data-idx="'+idx+'">'+esc(p.de)+'</button>').join('') + '</div>' +
+          '<div class="col">' + en.map(o => '<button class="ex-match-item" data-side="en" data-xi="'+i+'" data-idx="'+o.idx+'">'+esc(o.t)+'</button>').join('') + '</div>' +
+          '</div>';
+      } else if (ex.type === 'reorder'){
+        body = '<div class="ex-tokens" data-xi="'+i+'">' + shuffle(ex.words || []).map(w => '<button class="ex-token" data-xi="'+i+'">'+esc(w)+'</button>').join('') + '</div>' +
+          '<input class="quiz-input" data-xi="'+i+'" placeholder="tap the words in order, or type the sentence…" />';
+      } else {
+        body = '<input class="quiz-input" data-xi="'+i+'" placeholder="'+(ex.hint ? esc(ex.hint) : 'your answer…')+'" />';
+      }
+      return '<div class="ex-block" data-xi="'+i+'"><div class="ex-kind">'+esc(kind)+'</div>' +
+        (ex.prompt ? '<div class="ex-prompt">'+esc(ex.prompt)+'</div>' : '') + body +
+        '<div class="quiz-feedback" data-xfb="'+i+'"></div></div>';
+    }).join('');
+    return '<div class="lesson-section"><h3>Exercises</h3>' + items +
+      '<button class="lesson-btn primary" id="exSubmitBtn">Check exercises</button>' +
+      '<div id="exScoreLine" class="ex-en" style="margin-top:8px"></div></div>';
+  }
+
   function renderLesson(data){
     currentLesson = data;
     const c = data.curriculum || {};
@@ -2111,6 +2230,8 @@
     if (!data.content){
       html += '<div class="lesson-section"><p class="lesson-empty">The detailed lesson is still being prepared — pull it up again in a moment. Pronunciation and conversation practice work now.</p></div>';
     } else {
+      html += renderReading(L.reading);
+      html += renderGrammarExplainer(L.grammar_explainer);
       html += renderConjugation(L.conjugation);
       html += renderNoun(L.noun);
       html += renderAdjective(L.adjective);
@@ -2126,6 +2247,7 @@
         '<div class="kv"><span class="k">'+esc(cc.case)+'</span><span>'+esc(cc.explanation)+(cc.example?' — '+esc(cc.example):'')+'</span></div>');
       html += renderMistakes(L.common_mistakes);
       html += renderQuiz(L.quiz);
+      html += renderExercises(L.exercises);
     }
     html += renderSpeaking(word);
     html += renderProgress(data.scores);
@@ -2180,6 +2302,63 @@
         if (line) line.textContent = 'You got ' + correct + '/' + total + ' (' + Math.round(score*100) + '%).';
         submitBtn.disabled = true;
         saveScores(data, { quiz: score });
+      });
+    }
+
+    // Exercises workbook.
+    const exercises = (data.content && data.content.exercises) || [];
+    // reorder: tapping a token appends it to that exercise's answer box.
+    lessonContentEl.querySelectorAll('.ex-tokens .ex-token').forEach(tok => {
+      tok.addEventListener('click', () => {
+        const xi = tok.getAttribute('data-xi');
+        const inp = lessonContentEl.querySelector('.quiz-input[data-xi="'+xi+'"]');
+        if (inp) inp.value = (inp.value ? inp.value + ' ' : '') + tok.textContent;
+      });
+    });
+    // match: click a German item, then its English match; correct pairs lock in.
+    const matchSel = {};
+    lessonContentEl.querySelectorAll('.ex-match-item').forEach(item => {
+      item.addEventListener('click', () => {
+        if (item.classList.contains('done')) return;
+        const xi = item.getAttribute('data-xi');
+        if (item.getAttribute('data-side') === 'de'){
+          if (matchSel[xi]) matchSel[xi].classList.remove('sel');
+          matchSel[xi] = item; item.classList.add('sel');
+        } else {
+          const de = matchSel[xi];
+          if (!de) return;
+          if (de.getAttribute('data-idx') === item.getAttribute('data-idx')){
+            de.classList.remove('sel'); de.classList.add('done'); item.classList.add('done'); matchSel[xi] = null;
+          } else {
+            item.style.borderColor = '#e06767'; setTimeout(() => { item.style.borderColor = ''; }, 400);
+          }
+        }
+      });
+    });
+    const exSubmit = lessonContentEl.querySelector('#exSubmitBtn');
+    if (exSubmit){
+      exSubmit.addEventListener('click', () => {
+        let correct = 0, total = 0;
+        exercises.forEach((ex, i) => {
+          const fb = lessonContentEl.querySelector('.quiz-feedback[data-xfb="'+i+'"]');
+          if (ex.type === 'match'){
+            const pairs = ex.pairs || [];
+            const done = lessonContentEl.querySelectorAll('.ex-match-item[data-xi="'+i+'"][data-side="de"].done').length;
+            total += pairs.length; correct += done;
+            if (fb){ fb.className = 'quiz-feedback ' + (done === pairs.length ? 'ok' : 'no'); fb.textContent = done + '/' + pairs.length + ' matched'; }
+          } else {
+            total += 1;
+            const inp = lessonContentEl.querySelector('.quiz-input[data-xi="'+i+'"]');
+            const ok = similarity(inp ? inp.value : '', ex.answer) >= 0.82;
+            if (ok) correct++;
+            if (fb){ fb.className = 'quiz-feedback ' + (ok ? 'ok' : 'no'); fb.textContent = ok ? '✓ correct' : '✗ answer: ' + (ex.answer || ''); }
+          }
+        });
+        const score = total ? correct / total : 0;
+        const line = lessonContentEl.querySelector('#exScoreLine');
+        if (line) line.textContent = 'You got ' + correct + '/' + total + ' (' + Math.round(score * 100) + '%).';
+        exSubmit.disabled = true;
+        saveScores(data, { grammar: score });
       });
     }
 
@@ -2239,14 +2418,23 @@
     }catch(err){ console.error('saving lesson score failed:', err); }
   }
 
+  function lessonSkeleton(){
+    const bar = w => '<div class="skel-bar" style="width:'+w+'"></div>';
+    return '<div class="lesson-skeleton">' +
+      '<div class="skel-word"></div>' + bar('60%') +
+      '<div class="skel-sec">' + bar('40%') + bar('92%') + bar('84%') + '</div>' +
+      '<div class="skel-sec">' + bar('35%') + bar('96%') + bar('70%') + '</div>' +
+      '<p class="lesson-empty" style="margin-top:14px">Building today\'s lesson…</p></div>';
+  }
   async function openLesson(){
     lessonModal.removeAttribute('hidden');
-    if (!currentLesson) lessonContentEl.innerHTML = '<p class="lesson-empty">Loading today\'s lesson…</p>';
+    lessonContentEl.innerHTML = lessonSkeleton(); // shimmer while today's lesson loads
     try{
       const data = await lessonApi({ mode: 'lesson_today', date: localDateISO() });
       renderLesson(data);
     }catch(err){
       console.error('open lesson failed:', err);
+      if (err && err.message === 'subscription_required') return; // routed to paywall
       lessonContentEl.innerHTML = '<p class="lesson-empty">Couldn\'t load the lesson right now. '+esc(err.message||'')+'</p>';
     }
   }
