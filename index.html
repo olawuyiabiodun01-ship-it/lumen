@@ -2228,7 +2228,8 @@
       (L.ipa ? '<span class="lesson-ipa">'+esc(L.ipa)+'</span>' : '') + '</div></div>';
 
     if (!data.content){
-      html += '<div class="lesson-section"><p class="lesson-empty">The detailed lesson is still being prepared — pull it up again in a moment. Pronunciation and conversation practice work now.</p></div>';
+      html += '<div class="lesson-section" id="contentLoading">' + contentSkeletonInner() +
+        '<p class="lesson-empty" style="margin-top:12px">Building your full lesson…</p></div>';
     } else {
       html += renderReading(L.reading);
       html += renderGrammarExplainer(L.grammar_explainer);
@@ -2418,24 +2419,46 @@
     }catch(err){ console.error('saving lesson score failed:', err); }
   }
 
+  function contentSkeletonInner(){
+    const bar = w => '<div class="skel-bar" style="width:'+w+'"></div>';
+    return '<div class="skel-sec">' + bar('35%') + bar('94%') + bar('88%') + bar('70%') + '</div>' +
+           '<div class="skel-sec">' + bar('30%') + bar('90%') + bar('82%') + '</div>';
+  }
   function lessonSkeleton(){
     const bar = w => '<div class="skel-bar" style="width:'+w+'"></div>';
     return '<div class="lesson-skeleton">' +
-      '<div class="skel-word"></div>' + bar('60%') +
-      '<div class="skel-sec">' + bar('40%') + bar('92%') + bar('84%') + '</div>' +
-      '<div class="skel-sec">' + bar('35%') + bar('96%') + bar('70%') + '</div>' +
-      '<p class="lesson-empty" style="margin-top:14px">Building today\'s lesson…</p></div>';
+      '<div class="skel-word"></div>' + bar('60%') + contentSkeletonInner() + '</div>';
   }
   async function openLesson(){
     lessonModal.removeAttribute('hidden');
-    lessonContentEl.innerHTML = lessonSkeleton(); // shimmer while today's lesson loads
+    lessonContentEl.innerHTML = lessonSkeleton(); // shimmer while the header loads
     try{
+      // Phase 1 (fast, DB-only): header + pronunciation appear immediately.
       const data = await lessonApi({ mode: 'lesson_today', date: localDateISO() });
       renderLesson(data);
+      // Phase 2 (slow, generates once then cached): fill in the textbook content.
+      if (!data.content) loadLessonContent(data);
     }catch(err){
       console.error('open lesson failed:', err);
       if (err && err.message === 'subscription_required') return; // routed to paywall
       lessonContentEl.innerHTML = '<p class="lesson-empty">Couldn\'t load the lesson right now. '+esc(err.message||'')+'</p>';
+    }
+  }
+  async function loadLessonContent(data){
+    const cid = data.curriculum && data.curriculum.id;
+    if (!cid) return;
+    try{
+      const r = await lessonApi({ mode: 'lesson_content', curriculum_id: cid });
+      if (r && r.content){ data.content = r.content; renderLesson(data); }
+      else {
+        const ph = document.getElementById('contentLoading');
+        if (ph) ph.innerHTML = '<p class="lesson-empty">The full lesson isn\'t ready yet — reopen in a moment.</p>';
+      }
+    }catch(err){
+      if (err && err.message === 'subscription_required') return; // routed to paywall
+      console.error('lesson content load failed:', err);
+      const ph = document.getElementById('contentLoading');
+      if (ph) ph.innerHTML = '<p class="lesson-empty">Couldn\'t load the full lesson right now.</p>';
     }
   }
 

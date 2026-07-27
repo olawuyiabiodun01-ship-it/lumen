@@ -350,7 +350,7 @@ Deno.serve(async (req) => {
             // Haiku 4.5 is much faster than Sonnet for this structured generation,
             // which is what cut the first-open latency; the content is cached after.
             model: "claude-haiku-4-5-20251001",
-            max_tokens: 3500,
+            max_tokens: 5000,
             system,
             messages: [{ role: "user", content: user }],
           }),
@@ -370,6 +370,17 @@ Deno.serve(async (req) => {
         }
       }
       return null;
+    }
+
+    // Fast cache-only read (NO generation) — used by lesson_today so opening a
+    // lesson never blocks on Claude. The rich content is fetched separately via
+    // the lesson_content mode once the card is already on screen.
+    async function lookupLessonContent(curriculumId: string): Promise<Record<string, unknown> | null> {
+      const { data } = await supabase
+        .from("lesson_content").select("content")
+        .eq("curriculum_id", curriculumId).eq("lesson_type", LESSON_TYPE)
+        .order("content_version", { ascending: false }).limit(1).maybeSingle();
+      return data?.content ?? null;
     }
 
     // Dashboard counts for the notebook + progress panel.
@@ -462,7 +473,9 @@ Deno.serve(async (req) => {
       if (!row) {
         return new Response(JSON.stringify({ error: "lesson word not found" }), { status: 500, headers: jsonHeaders });
       }
-      const content = await ensureLessonContent(row as CurriculumRow);
+      // Cache-only: returns instantly. If the word's content isn't generated yet,
+      // this is null and the frontend fetches it via `lesson_content` next.
+      const content = await lookupLessonContent(curriculumId);
 
       return new Response(JSON.stringify({
         date: today,
@@ -479,6 +492,24 @@ Deno.serve(async (req) => {
           : null,
         progress_summary: await lessonProgressSummary(email),
       }), { headers: jsonHeaders });
+    }
+
+    // ---- RICH LESSON CONTENT (the slow half) ----
+    // Get-or-generate the textbook content for a word and cache it. Called by the
+    // frontend AFTER the lesson card is already on screen, so the open is instant
+    // and the chapter fills in a moment later.
+    if (body.mode === "lesson_content") {
+      const curriculumId = body.curriculum_id as string;
+      if (!curriculumId) {
+        return new Response(JSON.stringify({ error: "missing curriculum_id" }), { status: 400, headers: jsonHeaders });
+      }
+      const { data: row } = await supabase
+        .from("lesson_curriculum").select(curriculumCols).eq("id", curriculumId).maybeSingle();
+      if (!row) {
+        return new Response(JSON.stringify({ error: "lesson word not found" }), { status: 404, headers: jsonHeaders });
+      }
+      const content = await ensureLessonContent(row as CurriculumRow);
+      return new Response(JSON.stringify({ content }), { headers: jsonHeaders });
     }
 
     // ---- REVIEW A PAST LESSON ----
