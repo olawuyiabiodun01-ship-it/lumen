@@ -1058,7 +1058,16 @@
   const SUPABASE_ANON_KEY = 'sb_publishable_8hgovw8SLg4S4ZR2-p26Sg_v3CGpTPg';
   // ====================================================================
 
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // `flowType: 'implicit'` returns the session in the redirect URL itself rather
+  // than depending on a pre-redirect verifier stored in the browser — which iOS
+  // Safari/WebKit wipes across the Google round-trip, dropping users back to the
+  // login page. Implicit flow fixes iPhone Google sign-in and works everywhere.
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
+  });
+  // A clean redirect target (no stray query/hash from a previous attempt), which
+  // must be listed under Supabase → Authentication → URL Configuration.
+  const REDIRECT_URL = window.location.origin + window.location.pathname;
   const EDGE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lumen-chat';
   const STRIPE_CHECKOUT_URL = SUPABASE_URL + '/functions/v1/stripe-checkout';
 
@@ -1280,7 +1289,7 @@
     try {
       const { error } = await sb.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: window.location.href }
+        options: { emailRedirectTo: REDIRECT_URL }
       });
       if (error){
         console.error('signInWithOtp error:', error);
@@ -1301,7 +1310,7 @@
     loginStatus.textContent = 'opening Google…';
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.href }
+      options: { redirectTo: REDIRECT_URL }
     });
     // On success this redirects away immediately, so there's nothing further
     // to do here. We only ever reach this line if it failed to even start.
@@ -1503,8 +1512,18 @@
     waveBars.push(bar);
   }
 
+  // Touch devices (phones/tablets) generally CAN'T share the microphone between
+  // an open getUserMedia stream and the speech recognizer — so tapping the mic
+  // for the pretty waveform silently kills voice input on Android. On those
+  // devices we skip the real mic tap and animate the bars synthetically; the
+  // recognizer then gets the microphone to itself and voice input works.
+  const IS_TOUCH = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  let visualizerStarted = false;
+
   async function initMicVisualizer(){
-    if (audioCtx) return; // already set up
+    if (visualizerStarted) return;
+    if (IS_TOUCH){ visualizerStarted = true; drawSyntheticWave(); return; }
     try{
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1512,10 +1531,26 @@
       analyser.fftSize = 64;
       const source = audioCtx.createMediaStreamSource(stream);
       source.connect(analyser);
+      visualizerStarted = true;
       drawWaveform();
     }catch(e){
-      console.error('mic visualizer unavailable:', e);
+      console.error('mic visualizer unavailable, using synthetic waveform:', e);
+      visualizerStarted = true;
+      drawSyntheticWave();
     }
+  }
+
+  // Mic-free waveform: gently animates the bars while listening/speaking so there
+  // is still visual feedback without competing for the microphone.
+  function drawSyntheticWave(){
+    (function frame(){
+      const active = appEl.dataset.status === 'listening' || appEl.dataset.status === 'speaking';
+      for (let i = 0; i < waveBars.length; i++){
+        const h = active ? (4 + Math.round(Math.abs(Math.sin(Date.now() / 170 + i * 0.6)) * 20 * (0.5 + Math.random() * 0.5))) : 4;
+        waveBars[i].style.height = h + 'px';
+      }
+      requestAnimationFrame(frame);
+    })();
   }
 
   function drawWaveform(){
