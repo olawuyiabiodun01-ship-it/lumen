@@ -14,6 +14,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<!-- Three.js for the optional 3D avatar (avatar3d.js). If this CDN is blocked, the
+     3D module simply fails and the 2D face stays — the app is unaffected. -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
 <script>
   // Apply the saved theme before first paint so light-mode users see no flash.
   try { document.documentElement.dataset.theme = localStorage.getItem('lumen-theme') || 'dark'; } catch (e) {}
@@ -1051,6 +1059,9 @@
 
 <!-- Companion architecture (window.Lumen) — must load before the main app script below. -->
 <script src="avatar.js"></script>
+<!-- Optional 3D avatar. Deferred module; upgrades the 2D face to a 3D character
+     once Three.js + the model load, and no-ops (keeps the 2D face) on any failure. -->
+<script type="module" src="avatar3d.js"></script>
 <script>
 (function(){
   // ====== FILL THESE IN from Supabase: Project Settings -> API ======
