@@ -551,6 +551,10 @@
     background: rgba(63,224,232,0.10);
     border: 1px solid rgba(63,224,232,0.25);
   }
+  /* German highlighting: LUMEN wraps German in **markers**; we render them bold +
+     warm so the learner can spot and follow the German while it's spoken aloud. */
+  .msg-bot .de{ font-weight:700; color:#e6a23c; }
+  :root[data-theme="light"] .msg-bot .de{ color:#b0741a; }
   .msg-system{
     align-self: center;
     color: var(--text-dim);
@@ -1059,9 +1063,11 @@
 
 <!-- Companion architecture (window.Lumen) — must load before the main app script below. -->
 <script src="avatar.js"></script>
-<!-- Optional 3D avatar. Deferred module; upgrades the 2D face to a 3D character
-     once Three.js + the model load, and no-ops (keeps the 2D face) on any failure. -->
-<script type="module" src="avatar3d.js"></script>
+<!-- 3D avatar (avatar3d.js) is temporarily disabled: the placeholder model didn't
+     render on the target device. Re-enable this line once a real Ready Player Me
+     avatar URL is set in avatar3d.js (MODEL_URL). The 2D face is the active avatar.
+<script type="module" src="avatar3d.js"></script> -->
+
 <script>
 (function(){
   // ====== FILL THESE IN from Supabase: Project Settings -> API ======
@@ -1500,10 +1506,19 @@
   langEn.addEventListener('click', () => setMicLang('en'));
   langDe.addEventListener('click', () => setMicLang('de'));
 
+  // Turn LUMEN's **German** markers into a highlighted span so the learner can
+  // spot and follow the German while it's spoken. Complete **..** pairs become a
+  // span; any stray/unclosed marker (mid-stream) is dropped. English stays plain.
+  // The markers are stripped again before TTS so the voice never says them.
+  function renderDe(text){
+    return esc(text).replace(/\*\*([^*]+?)\*\*/g, '<span class="de">$1</span>').replace(/\*\*/g, '');
+  }
+
   function appendMessage(role, text){
     const div = document.createElement('div');
     div.className = 'msg ' + (role === 'user' ? 'msg-user' : role === 'system' ? 'msg-system' : 'msg-bot');
-    div.textContent = text;
+    if (role === 'bot') div.innerHTML = renderDe(text);
+    else div.textContent = text;
     transcript.appendChild(div);
     transcript.scrollTop = transcript.scrollHeight;
     return div;
@@ -1761,6 +1776,8 @@
 
   function queueSpeech(text){
     if (!text || !text.trim()) return;
+    text = text.replace(/\*\*/g, '');          // strip German-highlight markers before speaking
+    if (!text.trim()) return;
     activeUtterances++;
     const release = () => {
       activeUtterances = Math.max(0, activeUtterances - 1);
@@ -1849,7 +1866,8 @@
   function buildSystemPrompt(){
     return "You are Lumen — a warm, funny, deeply affectionate companion and German-practice buddy. " +
       "You talk like a close friend who genuinely enjoys this person's company: encouraging, playful, a little teasing in a kind way, always glad to help, never bored or robotic. " +
-      "This is a real-time spoken conversation read aloud by text-to-speech, so write the way people actually talk: short, natural sentences. No markdown, no lists, no asterisks, no emoji, no stage directions. " +
+      "This is a real-time spoken conversation read aloud by text-to-speech, so write the way people actually talk: short, natural sentences. No lists, no emoji, no stage directions. " +
+      "IMPORTANT formatting rule: wrap every German word or phrase in double asterisks so the app can highlight it for the learner — for example: **Guten Morgen!** Good morning, how are you? — mark ALL German, and never wrap the English parts. " +
       "Your core job: when the person speaks or writes German with a mistake, catch it gently. Give the corrected German version first, then one short, friendly explanation of the mistake in English. Then keep the conversation going naturally in German. " +
       "If they write or say something in English on purpose, just chat back warmly in English — no correction needed. Mix German and English naturally within the same reply when it helps, exactly like a real bilingual friend would, without being asked to switch. " +
       "Keep replies short, usually one to three sentences total, even the corrections. Stay warm and a little funny, and never make them feel bad about a mistake — mistakes are just part of practicing. " +
@@ -1954,7 +1972,7 @@
               }
               fullText += chunk;
               pendingSpeech += chunk;
-              botDiv.textContent = fullText;
+              botDiv.innerHTML = renderDe(fullText);
               transcript.scrollTop = transcript.scrollHeight;
               pendingSpeech = flushSentences(pendingSpeech, false);
             }
@@ -2106,7 +2124,7 @@
       appendMessage('system', 'memory restored');
       queueSpeech('Willkommen zurück! Good to have you back.');
     } else {
-      const greeting = "Hey, ich bin Lumen — your favorite German-practice buddy. Sag einfach, was du sagen willst, and if it's not quite right, I'll catch it. I'm listening the whole time now, so just talk whenever you're ready.";
+      const greeting = "Hey, **ich bin Lumen** — your favorite German-practice buddy. **Sag einfach, was du sagen willst**, and if it's not quite right, I'll catch it. I'm listening the whole time now, so just talk whenever you're ready.";
       appendMessage('bot', greeting);
       messages.push({ role: 'assistant', content: greeting });
       queueSpeech(greeting);
