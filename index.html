@@ -2108,8 +2108,14 @@
     recognition.interimResults = true;
     recognition.continuous = false;
 
+    // Mobile hardening: iOS Safari often never fires an `isFinal` result, so
+    // spoken text used to sit in the box unsent (you had to press enter). We keep
+    // the best transcript and, if nothing was finalised, send it the moment
+    // recognition ends — so speaking a sentence and pausing sends it on iPhone
+    // exactly like on desktop.
+    let voiceBuffer = '', voiceSent = false;
     recognition.onstart = () => {
-      recognizing = true;
+      recognizing = true; voiceBuffer = ''; voiceSent = false;
       micBtn.classList.add('active');
       setStatus('listening');
     };
@@ -2127,7 +2133,12 @@
       recognizing = false;
       micBtn.classList.remove('active');
       if (appEl.dataset.status === 'listening') setStatus('idle');
-      maybeAutoListen();
+      if (!voiceSent && voiceBuffer.trim()){
+        voiceSent = true;
+        sendMessage(voiceBuffer.trim());   // iOS: nothing was finalised → send what we heard
+      } else {
+        maybeAutoListen();
+      }
     };
     recognition.onresult = (e) => {
       let interim = '', final = '';
@@ -2135,8 +2146,10 @@
         const t = e.results[i][0].transcript;
         if (e.results[i].isFinal) final += t; else interim += t;
       }
-      textInput.value = final || interim;
+      voiceBuffer = (final || interim);
+      textInput.value = voiceBuffer;
       if (final.trim()){
+        voiceSent = true;
         recognition.stop();
         sendMessage(final.trim());
       }
