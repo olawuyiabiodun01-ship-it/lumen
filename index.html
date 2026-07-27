@@ -672,6 +672,28 @@
     cursor:pointer; flex:0 0 auto; font-size:11px;
   }
   .play-dot:hover{ border-color: var(--violet); }
+  /* Foundations (Grundlagen) */
+  .fnd-intro{ color: var(--text-dim); font-size: 13px; margin: 2px 0 16px; }
+  .fnd-tabs{ display:flex; gap:7px; flex-wrap:wrap; margin: 0 0 16px; }
+  .fnd-tab{
+    padding: 6px 13px; border-radius: 999px; border:1px solid var(--panel-edge);
+    background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer;
+    font-family:'Inter', sans-serif;
+  }
+  .fnd-tab:hover{ border-color: var(--cyan); }
+  .fnd-tab.active{ background: var(--violet); color:#fff; border-color:transparent; }
+  .fnd-grid{ display:grid; grid-template-columns: repeat(auto-fill, minmax(130px,1fr)); gap:8px; }
+  .fnd-item{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding: 10px 12px; border:1px solid var(--panel-edge); border-radius: 12px;
+    background: var(--bg); color: var(--text); cursor:pointer; text-align:left; width:100%;
+    transition: border-color .15s ease, transform .05s ease;
+  }
+  .fnd-item:hover{ border-color: var(--violet); }
+  .fnd-item:active{ transform: scale(0.97); }
+  .fnd-de{ display:block; font-family:'Space Grotesk', sans-serif; font-weight:600; font-size: 15px; color: var(--text); line-height:1.2; }
+  .fnd-en{ display:block; color: var(--text-dim); font-size: 11.5px; margin-top: 2px; }
+  .fnd-note{ color: var(--text-dim); font-size: 12.5px; line-height:1.55; margin: 16px 0 0; border-top:1px solid var(--panel-edge); padding-top: 12px; }
   .mistake{ font-size: 13.5px; padding: 6px 0; }
   .mistake .bad{ color:#ff8a8a; } .mistake .good{ color:#7ee0a5; }
   .mistake .why{ color: var(--text-dim); font-size:12.5px; margin-top:2px; }
@@ -846,6 +868,7 @@
           <div class="menu-dropdown" id="menuDropdown" hidden role="menu">
             <button class="menu-item" id="lessonBtn" role="menuitem">Today's lesson</button>
             <button class="menu-item" id="notebookBtn" role="menuitem">Vocabulary notebook</button>
+            <button class="menu-item" id="foundationsBtn" role="menuitem">Foundations</button>
             <div class="menu-sep"></div>
             <button class="menu-item" id="themeBtn" role="menuitem">Light mode</button>
             <div class="menu-sep"></div>
@@ -900,6 +923,17 @@
           <select id="nbLevel"><option value="">any level</option><option value="A1">A1</option><option value="A2">A2</option><option value="B1">B1</option><option value="B2">B2</option><option value="C1">C1</option><option value="C2">C2</option></select>
         </div>
         <div id="notebookBody"><p class="lesson-empty">Loading…</p></div>
+      </div>
+    </div>
+
+    <div class="lesson-modal" id="foundationsModal" hidden>
+      <div class="lesson-card">
+        <div class="lesson-card-head">
+          <span class="eyebrow">foundations · grundlagen</span>
+          <button class="reset-link" id="foundationsCloseBtn">close</button>
+        </div>
+        <p class="fnd-intro">The building blocks of German — tap anything to hear it spoken.</p>
+        <div id="foundationsBody"></div>
       </div>
     </div>
 
@@ -2579,6 +2613,109 @@
   }
   function closeNotebook(){ notebookModal.setAttribute('hidden', ''); }
   notebookBtn.addEventListener('click', openNotebook);
+
+  // ---------- FOUNDATIONS (Grundlagen) ----------
+  // Fixed foundational content beyond the daily word — the alphabet, numbers, the
+  // calendar, and everyday essentials. Authored directly (accurate + instant, no
+  // Claude call), each item tappable to hear it in the same German voice as lessons.
+  const FOUNDATIONS = {
+    alphabet: {
+      label: 'Alphabet',
+      note: 'German uses the 26 Latin letters plus the umlauts ä, ö, ü and the ß (Eszett). Tap a letter to hear its name.',
+      items: [
+        {de:'A',en:'“ah”'},{de:'B',en:'“beh”'},{de:'C',en:'“tseh”'},{de:'D',en:'“deh”'},
+        {de:'E',en:'“eh”'},{de:'F',en:'“eff”'},{de:'G',en:'“geh”'},{de:'H',en:'“hah”'},
+        {de:'I',en:'“ih”'},{de:'J',en:'“yot”'},{de:'K',en:'“kah”'},{de:'L',en:'“ell”'},
+        {de:'M',en:'“emm”'},{de:'N',en:'“enn”'},{de:'O',en:'“oh”'},{de:'P',en:'“peh”'},
+        {de:'Q',en:'“kuh”'},{de:'R',en:'“err”'},{de:'S',en:'“ess”'},{de:'T',en:'“teh”'},
+        {de:'U',en:'“uh”'},{de:'V',en:'“fau”'},{de:'W',en:'“veh”'},{de:'X',en:'“iks”'},
+        {de:'Y',en:'“üpsilon”'},{de:'Z',en:'“tsett”'},
+        {de:'Ä',en:'a-umlaut'},{de:'Ö',en:'o-umlaut'},{de:'Ü',en:'u-umlaut'},{de:'ß',en:'“Eszett”'}
+      ]
+    },
+    numbers: {
+      label: 'Numbers',
+      note: 'From 21 up, the ones come first: 21 = einundzwanzig (“one-and-twenty”). Ordinals: erste (1st), zweite (2nd), dritte (3rd).',
+      items: [
+        {de:'null',en:'0'},{de:'eins',en:'1'},{de:'zwei',en:'2'},{de:'drei',en:'3'},
+        {de:'vier',en:'4'},{de:'fünf',en:'5'},{de:'sechs',en:'6'},{de:'sieben',en:'7'},
+        {de:'acht',en:'8'},{de:'neun',en:'9'},{de:'zehn',en:'10'},{de:'elf',en:'11'},
+        {de:'zwölf',en:'12'},{de:'dreizehn',en:'13'},{de:'vierzehn',en:'14'},{de:'fünfzehn',en:'15'},
+        {de:'sechzehn',en:'16'},{de:'siebzehn',en:'17'},{de:'achtzehn',en:'18'},{de:'neunzehn',en:'19'},
+        {de:'zwanzig',en:'20'},{de:'einundzwanzig',en:'21'},{de:'dreißig',en:'30'},{de:'vierzig',en:'40'},
+        {de:'fünfzig',en:'50'},{de:'sechzig',en:'60'},{de:'siebzig',en:'70'},{de:'achtzig',en:'80'},
+        {de:'neunzig',en:'90'},{de:'hundert',en:'100'},{de:'tausend',en:'1000'}
+      ]
+    },
+    calendar: {
+      label: 'Calendar & time',
+      note: 'Dates: “Heute ist der 5. Mai.” Years are said in full: 2026 = zweitausendsechsundzwanzig. Clock: “Wie spät ist es?” → “Es ist drei Uhr.”',
+      items: [
+        {de:'Montag',en:'Monday'},{de:'Dienstag',en:'Tuesday'},{de:'Mittwoch',en:'Wednesday'},
+        {de:'Donnerstag',en:'Thursday'},{de:'Freitag',en:'Friday'},{de:'Samstag',en:'Saturday'},{de:'Sonntag',en:'Sunday'},
+        {de:'Januar',en:'January'},{de:'Februar',en:'February'},{de:'März',en:'March'},{de:'April',en:'April'},
+        {de:'Mai',en:'May'},{de:'Juni',en:'June'},{de:'Juli',en:'July'},{de:'August',en:'August'},
+        {de:'September',en:'September'},{de:'Oktober',en:'October'},{de:'November',en:'November'},{de:'Dezember',en:'December'},
+        {de:'der Frühling',en:'spring'},{de:'der Sommer',en:'summer'},{de:'der Herbst',en:'autumn'},{de:'der Winter',en:'winter'},
+        {de:'heute',en:'today'},{de:'morgen',en:'tomorrow'},{de:'gestern',en:'yesterday'},
+        {de:'die Woche',en:'the week'},{de:'der Monat',en:'the month'},{de:'das Jahr',en:'the year'}
+      ]
+    },
+    essentials: {
+      label: 'Essentials',
+      note: 'The phrases that get you through a real day in Germany — greetings, politeness, questions, and the ones you’ll reach for out in the world.',
+      items: [
+        {de:'Hallo',en:'hello'},{de:'Guten Morgen',en:'good morning'},{de:'Guten Tag',en:'good day'},
+        {de:'Guten Abend',en:'good evening'},{de:'Gute Nacht',en:'good night'},{de:'Tschüss',en:'bye'},
+        {de:'Auf Wiedersehen',en:'goodbye (formal)'},
+        {de:'Bitte',en:'please / you’re welcome'},{de:'Danke',en:'thank you'},{de:'Danke schön',en:'thanks a lot'},
+        {de:'Entschuldigung',en:'excuse me / sorry'},{de:'Es tut mir leid',en:'I’m sorry'},
+        {de:'Ja',en:'yes'},{de:'Nein',en:'no'},
+        {de:'wer',en:'who'},{de:'was',en:'what'},{de:'wo',en:'where'},{de:'wann',en:'when'},
+        {de:'warum',en:'why'},{de:'wie',en:'how'},{de:'wie viel',en:'how much'},
+        {de:'Wie geht’s?',en:'how are you?'},{de:'Mir geht’s gut',en:'I’m well'},
+        {de:'Ich verstehe nicht',en:'I don’t understand'},{de:'Sprechen Sie Englisch?',en:'do you speak English?'},
+        {de:'Wie viel kostet das?',en:'how much is that?'},{de:'Wo ist die Toilette?',en:'where’s the toilet?'},
+        {de:'Ich hätte gern …',en:'I’d like …'},{de:'Können Sie mir helfen?',en:'can you help me?'},
+        {de:'rot',en:'red'},{de:'blau',en:'blue'},{de:'grün',en:'green'},{de:'gelb',en:'yellow'},
+        {de:'schwarz',en:'black'},{de:'weiß',en:'white'}
+      ]
+    }
+  };
+
+  const foundationsModal = document.getElementById('foundationsModal');
+  const foundationsBody = document.getElementById('foundationsBody');
+  const foundationsBtn = document.getElementById('foundationsBtn');
+  let fndCat = 'alphabet';
+  function renderFoundations(cat){
+    fndCat = cat || fndCat;
+    const c = FOUNDATIONS[fndCat];
+    const tabs = Object.keys(FOUNDATIONS).map(k =>
+      '<button class="fnd-tab'+(k===fndCat?' active':'')+'" data-cat="'+k+'">'+esc(FOUNDATIONS[k].label)+'</button>').join('');
+    const items = c.items.map(it =>
+      '<button class="fnd-item" data-say="'+esc(it.de)+'">'+
+        '<span><span class="fnd-de">'+esc(it.de)+'</span><span class="fnd-en">'+esc(it.en)+'</span></span>'+
+        '<span class="play-dot" aria-hidden="true">▶</span>'+
+      '</button>').join('');
+    foundationsBody.innerHTML =
+      '<div class="fnd-tabs">'+tabs+'</div>'+
+      '<div class="fnd-grid">'+items+'</div>'+
+      (c.note ? '<p class="fnd-note">'+esc(c.note)+'</p>' : '');
+  }
+  if (foundationsBtn){
+    foundationsBtn.addEventListener('click', () => {
+      foundationsModal.removeAttribute('hidden');
+      renderFoundations('alphabet');
+    });
+    document.getElementById('foundationsCloseBtn').addEventListener('click', () => foundationsModal.setAttribute('hidden',''));
+    foundationsModal.addEventListener('click', (e) => { if (e.target === foundationsModal) foundationsModal.setAttribute('hidden',''); });
+    foundationsBody.addEventListener('click', (e) => {
+      const tab = e.target.closest('.fnd-tab');
+      if (tab){ renderFoundations(tab.dataset.cat); return; }
+      const item = e.target.closest('.fnd-item');
+      if (item){ unlockAudioForIOS(); speakGerman(item.dataset.say); }
+    });
+  }
   notebookCloseBtn.addEventListener('click', closeNotebook);
   notebookModal.addEventListener('click', (e) => { if (e.target === notebookModal) closeNotebook(); });
   [nbPos, nbStatus, nbLevel].forEach(sel => sel.addEventListener('change', openNotebook));
