@@ -74,27 +74,31 @@ export function selectNextCurriculumId(
   curriculum: CurriculumRow[],
   progress: ProgressRow[],
   today: string,
+  excludeId?: string,
 ): Selection | null {
   if (!curriculum.length) return null;
   const valid = new Set(curriculum.map((c) => c.id));
   const byId = new Map(progress.map((p) => [p.curriculum_id, p]));
+  // `excludeId` lets "advance to next" skip the word the learner just finished,
+  // so it is never immediately re-served.
+  const keep = (id: string) => id !== excludeId;
 
   // 1. Due reviews (only for words still in the active curriculum).
   const due = progress
-    .filter((p) => valid.has(p.curriculum_id) && p.status !== "mastered" && isDue(p.next_review_at, today))
+    .filter((p) => keep(p.curriculum_id) && valid.has(p.curriculum_id) && p.status !== "mastered" && isDue(p.next_review_at, today))
     .sort((a, b) => parseISODate(a.next_review_at!) - parseISODate(b.next_review_at!));
   if (due.length) return { curriculumId: due[0].curriculum_id, isReview: true };
 
   // 2. Pending: seen before but never scored (times_reviewed === 0). Bring it
   //    back — lowest seq first — rather than advancing to an unseen word.
   const pending = curriculum
-    .filter((c) => { const p = byId.get(c.id); return p !== undefined && p.times_reviewed === 0; })
+    .filter((c) => { const p = byId.get(c.id); return keep(c.id) && p !== undefined && p.times_reviewed === 0; })
     .sort((a, b) => a.seq - b.seq);
   if (pending.length) return { curriculumId: pending[0].id, isReview: false };
 
   // 3. Lowest-seq unseen word.
   const unseen = curriculum
-    .filter((c) => !byId.has(c.id))
+    .filter((c) => keep(c.id) && !byId.has(c.id))
     .sort((a, b) => a.seq - b.seq);
   if (unseen.length) return { curriculumId: unseen[0].id, isReview: false };
 
@@ -104,7 +108,7 @@ export function selectNextCurriculumId(
     (p.status === "mastered" ? 1e15 : 0) +
     (p.last_reviewed_at ? parseISODate(p.last_reviewed_at) : 0);
   const stalest = [...progress]
-    .filter((p) => valid.has(p.curriculum_id))
+    .filter((p) => keep(p.curriculum_id) && valid.has(p.curriculum_id))
     .sort((a, b) => rank(a) - rank(b))[0];
   return stalest ? { curriculumId: stalest.curriculum_id, isReview: true } : null;
 }

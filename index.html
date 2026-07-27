@@ -14,6 +14,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+  // Apply the saved theme before first paint so light-mode users see no flash.
+  try { document.documentElement.dataset.theme = localStorage.getItem('lumen-theme') || 'dark'; } catch (e) {}
+</script>
 <style>
   :root{
     --bg: #060710;
@@ -29,6 +33,26 @@
     --core-color: var(--violet);
     --radius: 18px;
   }
+
+  /* Light theme: flip the surfaces + text. --bg-deep intentionally stays dark
+     because it is the text colour used ON bright accent buttons/pills. */
+  :root[data-theme="light"]{
+    --bg: #F1F2F8;
+    --panel: #FFFFFF;
+    --panel-edge: rgba(20,22,55,0.12);
+    --text: #191A2B;
+    --text-dim: #5C5E76;
+  }
+  :root[data-theme="light"] body{
+    background-image:
+      linear-gradient(180deg, rgba(241,242,248,0.93) 0%, rgba(241,242,248,0.97) 55%, rgba(241,242,248,0.99) 100%),
+      url('lumen-bg.jpg');
+  }
+  /* A few overlays are white-on-dark by default; give them light-mode values. */
+  :root[data-theme="light"] .menu-item:hover,
+  :root[data-theme="light"] .quiz-opt.selected{ background: rgba(124,108,240,0.12); }
+  :root[data-theme="light"] .skel-bar,
+  :root[data-theme="light"] .skel-word{ background: linear-gradient(90deg, rgba(20,22,55,0.06) 25%, rgba(20,22,55,0.12) 37%, rgba(20,22,55,0.06) 63%); background-size: 400% 100%; }
 
   *{ box-sizing: border-box; }
 
@@ -823,6 +847,8 @@
             <button class="menu-item" id="lessonBtn" role="menuitem">Today's lesson</button>
             <button class="menu-item" id="notebookBtn" role="menuitem">Vocabulary notebook</button>
             <div class="menu-sep"></div>
+            <button class="menu-item" id="themeBtn" role="menuitem">Light mode</button>
+            <div class="menu-sep"></div>
             <button class="menu-item" id="manageBtn" role="menuitem">Manage subscription</button>
             <button class="menu-item" id="resetBtn" role="menuitem">Forget our chats</button>
             <button class="menu-item" id="signOutBtn" role="menuitem">Sign out</button>
@@ -1139,6 +1165,20 @@
   document.addEventListener('click', (e) => {
     if (!menuDropdown.hidden && !e.target.closest('.menu-wrap')) closeMenu();
   });
+
+  // ---- Light / dark theme toggle (persisted; applied pre-paint in <head>) ----
+  const themeBtn = document.getElementById('themeBtn');
+  function currentTheme(){ try { return localStorage.getItem('lumen-theme') || 'dark'; } catch(e){ return 'dark'; } }
+  function updateThemeLabel(){ if (themeBtn) themeBtn.textContent = currentTheme() === 'light' ? 'Dark mode' : 'Light mode'; }
+  if (themeBtn){
+    updateThemeLabel();
+    themeBtn.addEventListener('click', () => {
+      const next = currentTheme() === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem('lumen-theme', next); } catch(e){}
+      updateThemeLabel();
+    });
+  }
 
   loginBtn.addEventListener('click', async () => {
     const email = loginEmail.value.trim();
@@ -2252,6 +2292,10 @@
     }
     html += renderSpeaking(word);
     html += renderProgress(data.scores);
+    // Advance early if the learner is satisfied with this word.
+    html += '<div class="lesson-section" style="text-align:center">' +
+      '<button class="lesson-btn primary" id="nextLessonBtn">I\'ve got this — next word →</button>' +
+      '<p class="ex-en" style="margin-top:8px">Moves this word to your notebook and brings it back for review later.</p></div>';
 
     lessonContentEl.innerHTML = html;
     wireLesson(data);
@@ -2368,6 +2412,26 @@
     if (listenBtn) listenBtn.addEventListener('click', () => speakGerman(word, false));
     const recordBtn = lessonContentEl.querySelector('#spkRecordBtn');
     if (recordBtn) recordBtn.addEventListener('click', () => startSpeakingPractice(word, data));
+
+    // Advance to the next word.
+    const nextBtn = lessonContentEl.querySelector('#nextLessonBtn');
+    if (nextBtn) nextBtn.addEventListener('click', () => advanceLesson(data));
+  }
+
+  async function advanceLesson(data){
+    const cid = data && data.curriculum && data.curriculum.id;
+    if (!cid) return;
+    if (!window.confirm('Move on to the next word? You can review this one anytime in your notebook.')) return;
+    lessonContentEl.innerHTML = lessonSkeleton();
+    try{
+      const next = await lessonApi({ mode: 'lesson_advance', curriculum_id: cid, date: localDateISO() });
+      renderLesson(next);
+      if (!next.content) loadLessonContent(next);
+    }catch(err){
+      if (err && err.message === 'subscription_required') return;
+      console.error('advance lesson failed:', err);
+      lessonContentEl.innerHTML = '<p class="lesson-empty">Couldn\'t load the next word right now.</p>';
+    }
   }
 
   function startSpeakingPractice(target, data){

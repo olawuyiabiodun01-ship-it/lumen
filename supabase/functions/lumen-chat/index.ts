@@ -18,6 +18,7 @@ import {
   type TtsCacheResult,
 } from "./tts_cache.ts";
 import {
+  addDays,
   buildLessonContentPrompt,
   computeOverall,
   defaultProgress,
@@ -510,6 +511,71 @@ Deno.serve(async (req) => {
       }
       const content = await ensureLessonContent(row as CurriculumRow);
       return new Response(JSON.stringify({ content }), { headers: jsonHeaders });
+    }
+
+    // ---- ADVANCE TO THE NEXT WORD (learner is satisfied, move on early) ----
+    // Marks the current word as reviewed once (so it leaves the "pending" tier
+    // and is scheduled for a later review — without inventing quiz scores),
+    // selects the next word (skipping the one just finished), and repoints
+    // today's lesson to it. Reopening then shows the new word.
+    if (body.mode === "lesson_advance") {
+      const today = todayOr(body.date);
+      const currentId = body.curriculum_id as string | undefined;
+
+      if (currentId) {
+        const { data: prevProg } = await supabase
+          .from("user_vocab_progress").select("*")
+          .eq("user_email", email).eq("curriculum_id", currentId).maybeSingle();
+        const prev: ProgressRow = prevProg ? (prevProg as ProgressRow) : defaultProgress(currentId);
+        const interval = Math.max(2, prev.interval_days);
+        await supabase.from("user_vocab_progress").upsert({
+          user_email: email,
+          curriculum_id: currentId,
+          status: prev.status,
+          times_reviewed: Math.max(1, prev.times_reviewed + 1),
+          interval_days: interval,
+          next_review_at: addDays(today, interval),
+          last_reviewed_at: new Date().toISOString(),
+          first_seen_at: prevProg?.first_seen_at || new Date().toISOString(),
+        }, { onConflict: "user_email,curriculum_id" });
+      }
+
+      const { data: curriculum } = await supabase
+        .from("lesson_curriculum").select(curriculumCols)
+        .eq("lesson_type", LESSON_TYPE).eq("active", true).order("seq", { ascending: true });
+      const { data: progress } = await supabase
+        .from("user_vocab_progress").select("*").eq("user_email", email);
+      const sel = selectNextCurriculumId(
+        (curriculum || []) as CurriculumRow[], (progress || []) as ProgressRow[], today, currentId,
+      );
+      if (!sel) {
+        return new Response(JSON.stringify({ error: "no more words available" }), { status: 500, headers: jsonHeaders });
+      }
+
+      // Repoint today's lesson to the new word (clears the previous word's scores).
+      await supabase.from("user_daily_lesson").upsert({
+        user_email: email, lesson_date: today, curriculum_id: sel.curriculumId, lesson_type: LESSON_TYPE,
+        is_review: sel.isReview, quiz_score: null, pronunciation_score: null,
+        grammar_score: null, conversation_score: null, overall_mastery: null,
+      }, { onConflict: "user_email,lesson_date,lesson_type" });
+
+      const { data: np } = await supabase
+        .from("user_vocab_progress").select("curriculum_id")
+        .eq("user_email", email).eq("curriculum_id", sel.curriculumId).maybeSingle();
+      if (!np) {
+        await supabase.from("user_vocab_progress").insert({
+          user_email: email, curriculum_id: sel.curriculumId, status: "learning",
+        });
+      }
+
+      const { data: row } = await supabase
+        .from("lesson_curriculum").select(curriculumCols).eq("id", sel.curriculumId).maybeSingle();
+      const content = row ? await lookupLessonContent(sel.curriculumId) : null;
+      return new Response(JSON.stringify({
+        date: today, lesson_type: LESSON_TYPE, is_review: sel.isReview,
+        curriculum: row, content, scores: null,
+        progress_summary: await lessonProgressSummary(email),
+      }), { headers: jsonHeaders });
     }
 
     // ---- REVIEW A PAST LESSON ----

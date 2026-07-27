@@ -104,6 +104,12 @@ Deno.test("empty curriculum yields no selection", () => {
   assertEquals(selectNextCurriculumId([], [], TODAY), null);
 });
 
+Deno.test("excludeId skips the just-finished word when advancing", () => {
+  // 'a' is unseen and would normally be first, but excluding it moves to 'b'.
+  const sel = selectNextCurriculumId(curriculum(), [], TODAY, "a");
+  assertEquals(sel, { curriculumId: "b", isReview: false });
+});
+
 // ---- spaced repetition ----------------------------------------------------
 
 Deno.test("a word is never mastered after one day, even with a perfect score", () => {
