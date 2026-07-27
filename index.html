@@ -419,6 +419,31 @@
     100%{ transform: scale(1); }
   }
 
+  /* ---- Companion face (Phase 3 prototype: warm human + sci-fi glow) ---- */
+  #app .blob{ display:none; }                 /* the face replaces the orb blob */
+  .face-head{
+    fill: url(#faceGrad); stroke: rgba(255,255,255,0.4); stroke-width:0.6;
+    transform-box: fill-box; transform-origin: center;
+    animation: breathe 4.6s ease-in-out infinite;
+  }
+  .face-core{ fill:#EAFCFF; animation: coreGlow 3s ease-in-out infinite; }
+  @keyframes coreGlow{ 0%,100%{ opacity:.6; } 50%{ opacity:1; } }
+  .eye-white{ fill:#1c1338; }
+  .iris{ fill: var(--cyan, #4fd6e0); }
+  .pupil{ fill:#0a0716; }
+  .glint{ fill:#ffffff; opacity:.92; }
+  .eye{ transform-box: fill-box; transform-origin: center; transition: transform .09s ease; }
+  .face.blink .eye{ transform: scaleY(0.08); }
+  .brow{ fill:none; stroke:#8a6cf5; stroke-width:3; stroke-linecap:round; opacity:.9; }
+  .brows{ transition: transform .2s ease; }
+  .mouth-smile{ fill:none; stroke:#6a3ad6; stroke-width:4; stroke-linecap:round; transition: opacity .1s ease; }
+  .mouth-open{ fill:#3a1f6e; }
+  /* per-state expression tweaks (data-status is still driven by the controller) */
+  #app[data-status="celebrating"] .brows,
+  #app[data-status="encouraging"] .brows{ transform: translateY(-3px); }
+  #app[data-status="celebrating"] .mouth-smile{ stroke-width:5; }
+  #app[data-status="thinking"] .eyes{ transform: translateY(-2px); }
+
   #app[data-status="listening"] .core-svg{ filter: hue-rotate(135deg) saturate(1.35); }
   #app[data-status="listening"] .blob{ animation: breathe 1.4s ease-in-out infinite; }
   #app[data-status="thinking"] .core-svg{ filter: hue-rotate(70deg) saturate(0.85); }
@@ -954,6 +979,15 @@
             <filter id="softBlur" x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="3.2"/>
             </filter>
+            <radialGradient id="faceGrad" cx="42%" cy="34%" r="72%">
+              <stop offset="0%" stop-color="#FBEFFF"/>
+              <stop offset="55%" stop-color="#E6D4FF"/>
+              <stop offset="100%" stop-color="#B79BFF"/>
+            </radialGradient>
+            <filter id="faceGlow" x="-45%" y="-45%" width="190%" height="190%">
+              <feGaussianBlur stdDeviation="3.4" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
           </defs>
           <circle class="halo" cx="120" cy="120" r="105"/>
           <polygon class="ring" points="120,28 197,72 197,168 120,212 43,168 43,72"/>
@@ -963,6 +997,30 @@
             <circle cx="120" cy="22" r="3.2"/>
             <circle cx="206" cy="150" r="2.4"/>
             <circle cx="48" cy="160" r="2.8"/>
+          </g>
+          <g class="face" id="lumenFace" filter="url(#faceGlow)">
+            <ellipse class="face-head" cx="120" cy="126" rx="43" ry="50"/>
+            <circle class="face-core" cx="120" cy="90" r="4.2"/>
+            <g class="brows">
+              <path class="brow" d="M96,109 q10,-5 19,-1"/>
+              <path class="brow" d="M125,108 q9,-4 19,1"/>
+            </g>
+            <g class="eyes">
+              <g class="eye">
+                <ellipse class="eye-white" cx="105" cy="121" rx="9" ry="11"/>
+                <circle class="iris" cx="105" cy="122" r="5"/>
+                <circle class="pupil" cx="105" cy="122" r="2.4"/>
+                <circle class="glint" cx="103" cy="119" r="1.4"/>
+              </g>
+              <g class="eye">
+                <ellipse class="eye-white" cx="135" cy="121" rx="9" ry="11"/>
+                <circle class="iris" cx="135" cy="122" r="5"/>
+                <circle class="pupil" cx="135" cy="122" r="2.4"/>
+                <circle class="glint" cx="133" cy="119" r="1.4"/>
+              </g>
+            </g>
+            <path class="mouth-smile" id="mouthSmile" d="M104,150 q16,14 32,0"/>
+            <ellipse class="mouth-open" id="mouthOpen" cx="120" cy="152" rx="11" ry="0"/>
           </g>
         </svg>
         <button class="wake-overlay" id="wakeOverlay">tap to wake lumen</button>
@@ -1923,6 +1981,62 @@
   // Unlock on the very first interaction anywhere, whatever it happens to be.
   document.addEventListener('pointerdown', unlockAudioForIOS, { once: true });
   document.addEventListener('touchend', unlockAudioForIOS, { once: true });
+
+  // ---------- COMPANION FACE (Phase 3 prototype) ----------
+  // A real AvatarProvider: the stylized "warm human + sci-fi glow" face reflects
+  // LUMEN's states and moves its mouth while speaking. It plugs into the avatar.js
+  // architecture via setProvider(), so the state machine and every setStatus() call
+  // site drive it unchanged. Mouth is state-driven for now (moves exactly while
+  // audio plays); true amplitude/viseme sync is the next refinement via LipSyncEngine.
+  (function initFace(){
+    if (!window.Lumen || !window.Lumen.avatar) return;
+    const faceEl = document.getElementById('lumenFace');
+    const mouthOpen = document.getElementById('mouthOpen');
+    const mouthSmile = document.getElementById('mouthSmile');
+    if (!faceEl || !mouthOpen || !mouthSmile) return;
+
+    let talkRAF = null, phase = 0;
+    function setMouth(openness){
+      const o = Math.max(0, Math.min(1, openness));
+      mouthOpen.setAttribute('ry', (o * 8.5 + 0.4).toFixed(2));
+      mouthSmile.style.opacity = o > 0.08 ? '0' : '1';
+    }
+    function startTalking(){
+      if (talkRAF) return;
+      const loop = () => {
+        phase += 0.55;
+        // lively speech motion: a sine base + gentle jitter, never fully shut
+        const v = 0.42 + 0.4 * Math.abs(Math.sin(phase)) + (Math.random() - 0.5) * 0.12;
+        setMouth(v);
+        talkRAF = requestAnimationFrame(loop);
+      };
+      loop();
+    }
+    function stopTalking(){
+      if (talkRAF){ cancelAnimationFrame(talkRAF); talkRAF = null; }
+      setMouth(0);
+    }
+    // Natural, randomized blinking so the face feels alive.
+    (function blinkLoop(){
+      setTimeout(() => {
+        faceEl.classList.add('blink');
+        setTimeout(() => faceEl.classList.remove('blink'), 130);
+        blinkLoop();
+      }, 2600 + Math.random() * 3800);
+    })();
+
+    const faceProvider = {
+      mount(){ /* already in the DOM */ },
+      setState(state){
+        appEl.dataset.status = state;           // keep CSS state tints + expressions working
+        if (state === 'speaking') startTalking(); else stopTalking();
+      },
+      setMouthOpenness(v){ if (!talkRAF) setMouth(v); },  // amplitude hook for later
+      setViseme(){},
+      destroy(){ stopTalking(); }
+    };
+    window.Lumen.avatar.setProvider(faceProvider);
+  })();
 
   wakeOverlay.addEventListener('click', () => {
     unlockAudioForIOS();

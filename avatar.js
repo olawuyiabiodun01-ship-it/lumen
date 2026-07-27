@@ -123,7 +123,21 @@
         if (viseme != null) this.provider.setViseme(viseme);
       };
     }
-    mount(el){ this.provider.mount(el); this.provider.setState(this.machine.state); return this; }
+    mount(el){ this._el = el; this.provider.mount(el); this.provider.setState(this.machine.state); return this; }
+
+    // Swap the avatar renderer at runtime (orb → real face → future 3D). This is
+    // the whole point of the provider seam: Phase 3 plugs a character in here
+    // without touching the state machine or any call site.
+    setProvider(provider){
+      this.provider = provider;
+      this.lipSync.onFrame = (openness, viseme) => {
+        this.provider.setMouthOpenness(openness);
+        if (viseme != null) this.provider.setViseme(viseme);
+      };
+      if (this._el) this.provider.mount(this._el);
+      this.provider.setState(this.machine.state);
+      return this;
+    }
     get state(){ return this.machine.state; }
 
     // Generic entry used by the app's setStatus shim.
