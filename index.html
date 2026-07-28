@@ -479,6 +479,13 @@
   #app[data-status="encouraging"] .core-svg{ filter: hue-rotate(20deg) saturate(1.25) brightness(1.08); }
   #app[data-status="encouraging"] .blob{ animation: encourage 1.6s ease-in-out infinite; transform-origin: 120px 120px; }
 
+  .offline-banner{
+    position:fixed; top:0; left:0; right:0; z-index:200; text-align:center;
+    font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:.02em;
+    padding:6px 12px; background:#e0a54a; color:#1a1206;
+  }
+  .offline-banner[hidden]{ display:none; }
+
   .wake-overlay{
     position:absolute; inset:0;
     border-radius: 50%;
@@ -836,6 +843,8 @@
 </style>
 </head>
 <body>
+
+  <div class="offline-banner" id="offlineBanner" hidden>● Offline — Foundations and past chats still work; live chat &amp; new lessons need a connection.</div>
 
   <!-- ====== LOGIN GATE ====== -->
   <div class="login-screen" id="loginScreen">
@@ -1999,12 +2008,15 @@
 
     }catch(err){
       console.error('Lumen error:', err);
-      const errMsg = micLang === 'de'
-        ? 'Lumens Signal flackert kurz. Versuch es nochmal.'
-        : "Lumen's signal flickered for a second there. Try again?";
+      const offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const errMsg = offline
+        ? "You're offline right now, so I can't chat — that needs a connection. You can still open the menu (☰) → Foundations to practice the alphabet, numbers and everyday German, or scroll up to review earlier messages."
+        : (micLang === 'de'
+            ? 'Lumens Signal flackert kurz. Versuch es nochmal.'
+            : "Lumen's signal flickered for a second there. Try again?");
       if (!(botDiv && fullText.trim())){
         appendMessage('bot', errMsg);
-        queueSpeech(errMsg);
+        if (!offline) queueSpeech(errMsg);         // no TTS when offline
         if (activeUtterances === 0) setStatus('idle');
       }
     }
@@ -2046,6 +2058,16 @@
   // Unlock on the very first interaction anywhere, whatever it happens to be.
   document.addEventListener('pointerdown', unlockAudioForIOS, { once: true });
   document.addEventListener('touchend', unlockAudioForIOS, { once: true });
+
+  // ---------- OFFLINE AWARENESS (LC-1) ----------
+  // Show a banner when the connection drops so the experience is never silently
+  // broken. The service worker keeps the app launching offline; here we just tell
+  // the learner what still works. Chat/lessons degrade gracefully in their catch.
+  const offlineBanner = document.getElementById('offlineBanner');
+  function updateOnlineState(){ if (offlineBanner) offlineBanner.hidden = navigator.onLine; }
+  window.addEventListener('online', updateOnlineState);
+  window.addEventListener('offline', updateOnlineState);
+  updateOnlineState();
 
   // ---------- COMPANION FACE (Phase 3 prototype) ----------
   // A real AvatarProvider: the stylized "warm human + sci-fi glow" face reflects

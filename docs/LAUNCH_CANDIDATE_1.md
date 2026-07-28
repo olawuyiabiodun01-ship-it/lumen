@@ -1,9 +1,10 @@
 # LUMEN — Launch Candidate 1 (LC-1)
 
-*Operational readiness report. Goal of this milestone: make the **existing** implementation solid enough for daily use so real-world observations can drive the next design iteration. No new features, no architectural changes, no constitutional expansion. The Identity Bible is treated as frozen.*
+*Operational-readiness report. Goal of this milestone: make the **existing** implementation solid enough for daily real-world use so observations can drive the next iteration. No new features, no architectural changes, no constitutional work — the Identity Bible is frozen.*
 
-**Date:** 2026-07-26
+**Date:** 2026-07-27 (revised — supersedes the 2026-07-26 pass)
 **Branch:** `feature/lumen-companion-foundation`
+**Live:** GitHub Pages (`…github.io/lumen/`) + Supabase project `apvslzcldlqzskawpzzk`
 **Verdict:** ✅ **READY WITH LIMITATIONS** — see [Recommendation](#recommendation).
 
 ---
@@ -12,78 +13,77 @@
 
 What LUMEN can do today, verified this pass:
 
-- **Hands-free bilingual conversation.** Tap to wake, then speak; LUMEN replies and resumes listening. Streamed sentence-by-sentence.
-- **Gentle in-the-moment correction** with recurring-mistake pattern logging (`mistake_log`).
-- **Single-voice ElevenLabs TTS** (one German-capable voice for both languages) with native + slow playback, a persistent audio cache, and a browser-voice fallback when ElevenLabs is unavailable.
-- **Daily German Lesson** — one CEFR-ordered word per day: rich cached lesson (conjugation/grammar/examples/related/quiz), auto-graded quiz, speech-recognition speaking practice, vocabulary notebook, and spaced repetition (never mastered after one day; un-scored words resurface).
-- **Companion architecture** (`window.Lumen`, in `avatar.js`): a six-state affect machine (idle · listening · thinking · speaking · celebrating · encouraging), an `AvatarController` public API, and provider-agnostic `AvatarProvider` / `LipSyncEngine` seams. The current avatar is the **placeholder glowing orb**, driven through the same state machine.
-- **Installable PWA**, access-controlled by an approved-email allowlist; API keys stay server-side in the `lumen-chat` Edge Function.
+- **Bilingual AI conversation.** Type or talk; LUMEN replies, streamed sentence-by-sentence, correcting German gently. **German in replies is highlighted** (bold amber) so the learner can follow it while it's spoken; the highlight markers are stripped before speech.
+- **Daily German Lesson** — one CEFR-ordered word/day: rich Claude-generated lesson (cached), auto-graded quiz, speaking practice, vocabulary notebook, spaced repetition.
+- **Foundations deck** — a tabbed reference of the building blocks: **Alphabet** (letter names), **Numbers** (0–1000), **Calendar & time** (days/months/seasons), **Essentials** (greetings, question words, colours, survival phrases). Every item is tappable to hear it. *(Authored client-side — works offline.)*
+- **Voice** — single German-native ElevenLabs voice with a browser-voice fallback; native + slow lesson playback; persistent server-side audio cache.
+- **Companion avatar** — a stylized glowing 2D face driven by the six-state affect machine (`window.Lumen`, `avatar.js`): idle · listening · thinking · speaking · celebrating · encouraging. Mouth moves while speaking.
+- **Mobile support** — tap-to-talk voice on iOS/Android; iPhone auto-send on speech-end; audio unlocked on first tap.
+- **Installable PWA** with an offline app-shell; access gated by an approved-email allowlist (Stripe billing code present but disabled — `approved_users` is the access path); API keys stay server-side in the `lumen-chat` Edge Function.
 
-## Runtime Verification (evidence)
+## Offline Capabilities
 
-| Check | Result |
-| --- | --- |
-| Page boots, no console errors | ✅ |
-| `@supabase/supabase-js` (CDN) + `avatar.js` load | ✅ |
-| `window.Lumen` exposes full API; `avatar` instantiated | ✅ |
-| All 6 states transition and drive `#app[data-status]` | ✅ (idle→listening→thinking→speaking→celebrating→encouraging→idle) |
-| Unknown state rejected by the machine | ✅ (`to('bogus') === false`) |
-| Each state has a CSS animation **and** a caption label | ✅ |
-| Login gate shown, app hidden pre-auth | ✅ |
-| Lesson + notebook entry points present | ✅ |
-| Referenced assets exist (`icon-192/512.png`, `lumen-bg.jpg`) | ✅ |
-| `deno check` on `lumen-chat/index.ts` | ✅ clean |
-| Deno unit tests (`lesson` + `tts_cache`) | ✅ 34/34 pass |
+With the new service worker (network-first app-shell cache), when there is **no connection**:
 
-## Launch Readiness Checklist
+- ✅ **App launches** from cache; UI stays usable.
+- ✅ **Avatar** (2D face + states) keeps working.
+- ✅ **Foundations deck** works fully — alphabet, numbers, calendar, essentials — with the **browser voice** for pronunciation.
+- ✅ **Past chat history** (localStorage) is viewable.
+- ✅ **Theme + local settings** persist.
+- ✅ **Graceful degradation** — an **offline banner** appears, and trying to chat returns a friendly message pointing to Foundations/review rather than an error. Nothing crashes.
 
-| Item | Status | Notes |
-| --- | :--: | --- |
-| Startup | ✅ | Boots cleanly; login gate; avatar initialises to `idle`. |
-| Shutdown | ✅ | Sign-out clears session; chat history persists per-browser by design. |
-| Error handling | ✅ | Layered fallbacks: `avatar.js` fail → `setStatus` writes `data-status`; ElevenLabs fail → browser voice; chat error → friendly message; not-approved → clear 403 message. |
-| Browser compatibility | ⚠ | Full in Chrome/Edge. Firefox/Safari lack the Web Speech API → **no voice input** (typing + playback still work). |
-| Responsiveness | ✅ | Fluid layout with mobile `@media` rules; installable. Not exhaustively device-tested. |
-| Asset loading | ✅ | All local assets present; `supabase-js` served from jsDelivr CDN. |
-| Voice availability | ⚠ | Needs `ELEVENLABS_API_KEY` + network; otherwise falls back to the browser voice. |
-| Fallback behaviour | ✅ | Verified at the avatar, TTS, and voice layers. |
-| Offline behaviour | ⚠ | None by design — `sw.js` does no caching; LUMEN requires a live connection. Documented. |
+## Online Enhancements
+
+Requires connectivity:
+
+- AI conversation (Claude) and its live correction.
+- **New** daily-lesson generation (first open of a new word; cached thereafter) and the quiz/notebook/progress (server-side).
+- Natural **ElevenLabs** voice (offline falls back to the browser voice).
+- Sign-in (Supabase magic-link / Google) and entitlement checks.
 
 ## Bugs Fixed (this pass)
 
-- **Broken reference:** `DEPLOY.md` pointed at `supabase/setup.sql`, which does not exist → corrected to `supabase/lumen-setup.sql`.
-- **Broken reference:** `README.md` file tree + setup step referenced `setup.sql` → corrected to `lumen-setup.sql`.
-- **Incomplete deploy docs (hidden manual fixes):** `DEPLOY.md` did not mention the `ELEVENLABS_API_KEY` secret or the `supabase/migrations/` files → a fresh deploy would silently have no voice and no lessons. Both added.
+- **No offline support → added.** `sw.js` did no caching; the app could not launch offline. Replaced with a **network-first app-shell cache** (fresh when online, launches when offline) + an **offline banner** + **offline-aware chat message**.
+- **3D avatar rendered blank on-device and hid the 2D face** (a screenshot showed only the glow — no character). Disabled the 3D module and **restored the 2D face**; 3D code/model kept for when a real Ready Player Me model is available.
+- **iPhone voice never auto-sent** — iOS Safari often never fires a `final` result, so dictated text sat unsent. Now buffered and **sent on speech-end**.
+- **Mobile mic "microphone access is blocked" (×2)** — the auto-listen loop started recognition outside a user gesture, which phones reject. Switched mobile to **tap-to-talk** (starts inside the tap, triggers the permission prompt), de-spammed the message, added a one-time hint.
+- *(Earlier this session, during first deploy: the Daily-Lesson + billing migrations weren't applied on the live DB — `lesson_curriculum` empty → 500 "no curriculum configured", and a missing `subscriptions` table crashed chat (surfaced as a CORS error). Both resolved by applying the migrations. Documented in the deploy notes.)*
 
-*No code defects were found. The audit found the running application and the Edge Function clean; changes were limited to documentation accuracy.*
+## Files Changed (this pass)
 
-## Known Limitations (intentionally incomplete)
+- `sw.js` — network-first offline app-shell cache (rewrite).
+- `index.html` — offline banner (markup + style), online/offline listener, offline-aware chat catch, mobile tap-to-talk + iPhone auto-send, German-highlight rendering, 2D-face restore (3D module commented out).
+- `avatar.js` — `AvatarController.setProvider()` seam (from the avatar work).
+- `avatar3d.js`, `models/RobotExpressive.glb` — 3D avatar (present but disabled).
+- `docs/LAUNCH_CANDIDATE_1.md` — this report.
 
-- The avatar is a **placeholder orb**, not a designed character (Phase 2 / future Visual Design Bible).
-- `celebrating` / `encouraging` states are implemented end-to-end but **not yet triggered** by app logic (e.g. quiz success) — they are ready seams, not wired behaviours.
-- Voice input is Chrome/Edge only; memory is per-browser (not synced); mic on speakers can echo LUMEN's own voice.
-- First open of each new word incurs a few seconds of Claude generation latency (cached thereafter).
+## Known Limitations (expect these)
+
+- **Core AI features need a connection.** Offline gives Foundations + review, not live chat or new lessons — by nature (LUMEN is a cloud AI tutor).
+- **Avatar is a placeholder 2D face**, not the realistic character (blocked on reaching readyplayer.me from the user's network; 3D engine is built and waiting for a model URL).
+- **iOS voice is tap-to-talk, not always-on** — Apple limits continuous background speech recognition in Safari; can't fully match desktop hands-free.
+- **Voice input needs the Web Speech API** (Chrome/Edge/Android/iOS-Safari); other browsers fall back to typing.
+- **Memory is per-browser/device** (not synced across devices).
+- **Lesson `ELEVENLABS_VOICE_ID`** must be set to the intended German voice on the live project; otherwise a wrong/fallback voice is used.
+- Costs: Anthropic + ElevenLabs bill per use. Pronunciation scoring is transcript-based (approximate).
 
 ## Deferred Work (postponed on purpose)
 
-- Phase 2: design and implement LUMEN's real character (the Visual Design Bible).
-- Wire `celebrate()` / `encourage()` into lesson quiz/speaking outcomes.
-- Align user-facing docs with the Identity Bible (README refers to LUMEN as "she/her"; §07 mandates no gender). Deliberately not changed here — copy/brand decision, not an operational defect.
-- Refresh README's feature list to include the Daily Lesson and companion architecture.
-- Decide whether to track `deno.lock`.
-- Commit the Manifesto + Identity Bible together once the Bible is complete (currently intentionally uncommitted).
+- Realistic 3D character — needs a Ready Player Me `.glb` (swap `MODEL_URL` in `avatar3d.js`, re-enable the module tag).
+- Full offline lessons/notebook (would require caching lesson content + a local progress store) — V2.
+- Stripe go-live (billing code exists; `approved_users` covers testers now).
+- Identity Bible §11–§19 and the landmark docs commit (Manifesto + Bible) — frozen for LC-1.
+- Merge `feature/lumen-companion-foundation` → `main`.
 
-## Remaining Risks
+## Independent Review (self-review as a second engineer)
 
-- **Operational, not code:** the lesson feature and voice require the **live** Supabase project to have the `migrations/` applied, `lumen-chat` deployed, and both secrets set. Chat works regardless; lessons/voice degrade or error if that setup is incomplete on the target instance. Confirm on the deployed instance before relying on those daily.
-- **CDN dependency:** `supabase-js` loads from jsDelivr; if that host is blocked, the app will not boot.
-- **Cost:** Anthropic and ElevenLabs bill per use.
-- **Pronunciation scoring is transcript-based** (Web Speech API similarity), so it is an approximate signal, not phoneme-accurate.
+- **Risks:** (1) The service worker now caches — network-first mitigates staleness, but a bad deploy could be cached; the `CACHE` version can be bumped to force-refresh. (2) The 3D module is only *commented out*, not deleted — re-enabling needs a working model or it regresses. (3) CDN dependency: `supabase-js` (jsDelivr) must load or the app won't boot.
+- **Regressions checked:** desktop hands-free voice unchanged (tap-to-talk gated behind `IS_TOUCH`); German markers stripped before TTS (voice unaffected); offline banner hidden while online; `window.Lumen` + all six states still verified.
+- **Technical debt:** `index.html` is large and monolithic (~2.6k lines); the disabled 3D path; per-browser memory. All acceptable for LC-1, flagged for V2.
+- **Launch blockers:** none identified.
 
 ## Recommendation
 
 **READY WITH LIMITATIONS.**
 
-The application boots cleanly with no console errors, the companion state machine and all six affect states are fully functional, the Edge Function type-checks and passes 34/34 unit tests, every referenced asset exists, error handling degrades gracefully at every layer, and the login gate behaves correctly. No code defects were found; the only fixes needed were documentation-accuracy corrections.
-
-The limitations are real but do not block daily use: voice input is best in Chrome/Edge, and the lesson/voice features depend on the live backend being fully provisioned (migrations + secrets). None of these prevent Abiodun from using LUMEN every day to gather observations — they are constraints to work within, not blockers.
+The app is live, boots cleanly with no console errors, the companion state machine and all six states work, chat/lessons/Foundations/voice all function online, mobile voice now works via tap-to-talk, and the experience degrades gracefully offline (launches, Foundations + review usable, clear messaging, no crashes). The limitations — cloud-dependent AI, placeholder avatar, tap-to-talk on iOS — are real but are constraints to observe, not blockers to daily use.
