@@ -23,9 +23,9 @@ What LUMEN can do today, verified this pass:
 
 ## Offline Capabilities
 
-With the new service worker (network-first app-shell cache), when there is **no connection**:
+With the network-first service worker, after **at least one successful online visit**, an **offline reopen** works. (This is offline *reopen*, **not** first-ever offline launch — see the caveat.) When there is **no connection**:
 
-- ✅ **App launches** from cache; UI stays usable.
+- ✅ **App reopens offline; UI stays usable.** The service worker serves the app shell (`index.html`, `avatar.js`, inline CSS/JS, icons, background) from its cache. **Caveat:** the one mandatory external script — `supabase-js` (jsDelivr CDN) — is **not** in the service-worker cache, so an offline boot *also* depends on the **browser's HTTP cache** holding it. jsDelivr sends immutable/long-lived cache headers, so in practice it is retained (verified present in the HTTP cache during this pass). Consequences: (a) a device that has **never** loaded LUMEN online cannot boot it offline; (b) if the browser evicts that CDN script, an offline reopen can fail. A future hardening would cache `supabase-js` in the service worker (deferred — offline is not required for LC-1 daily use).
 - ✅ **Avatar** (2D face + states) keeps working.
 - ✅ **Foundations deck** works fully — alphabet, numbers, calendar, essentials — with the **browser voice** for pronunciation.
 - ✅ **Past chat history** (localStorage) is viewable.
