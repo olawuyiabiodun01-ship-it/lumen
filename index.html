@@ -1600,6 +1600,7 @@
   }
 
   function maybeAutoListen(){
+    if (IS_TOUCH) return;                       // mobile is tap-to-talk (phones block auto-start outside a tap)
     if (!recognition || isPaused || isAsleep || !woken || lessonBusy) return;
     setTimeout(() => {
       if (appEl.dataset.status === 'idle' && !recognizing) startListening();
@@ -2128,6 +2129,7 @@
       appendMessage('bot', greeting);
       messages.push({ role: 'assistant', content: greeting });
       queueSpeech(greeting);
+      if (IS_TOUCH) appendMessage('system', 'On your phone: tap the mic to talk (allow access when asked), or just type below.');
     }
   });
 
@@ -2148,13 +2150,19 @@
       micBtn.classList.add('active');
       setStatus('listening');
     };
+    let micBlockedShown = false;
     recognition.onerror = (e) => {
       recognizing = false;
       micBtn.classList.remove('active');
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
         isPaused = true;
         micBtn.classList.add('muted');
-        appendMessage('system', 'microphone access is blocked — check your browser/site permissions');
+        if (!micBlockedShown){
+          micBlockedShown = true;
+          appendMessage('system', IS_TOUCH
+            ? 'Tap the mic button to talk, and allow microphone access when your phone asks. You can also just type.'
+            : 'microphone access is blocked — check your browser/site permissions');
+        }
       }
       setStatus('idle');
     };
@@ -2186,7 +2194,17 @@
 
     micBtn.addEventListener('click', () => {
       if (!woken) return; // wake the core first
-      setPaused(!isPaused);
+      if (IS_TOUCH){
+        // Tap-to-talk: iOS/Android only allow speech recognition to start INSIDE a
+        // user gesture (and that's what triggers the mic-permission prompt), so we
+        // start it right here rather than via the auto-listen loop.
+        unlockAudioForIOS();
+        if (recognizing){ try { recognition.stop(); } catch(e){} return; }
+        isPaused = false; micBtn.classList.remove('muted');
+        startListening();
+      } else {
+        setPaused(!isPaused);
+      }
     });
   } else {
     micBtn.disabled = true;
