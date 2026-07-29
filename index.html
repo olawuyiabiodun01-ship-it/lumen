@@ -738,6 +738,11 @@
   .fnd-de{ display:block; font-family:'Space Grotesk', sans-serif; font-weight:600; font-size: 15px; color: var(--text); line-height:1.2; }
   .fnd-en{ display:block; color: var(--text-dim); font-size: 11.5px; margin-top: 2px; }
   .fnd-note{ color: var(--text-dim); font-size: 12.5px; line-height:1.55; margin: 16px 0 0; border-top:1px solid var(--panel-edge); padding-top: 12px; }
+  .fnd-group{ margin-top:18px; }
+  .fnd-group:first-of-type{ margin-top:0; }
+  .fnd-group-head{ margin:0 0 8px; font-family:'Space Grotesk',sans-serif; font-size:14px; color:var(--text); }
+  .fnd-group-note{ margin:-3px 0 10px; color:var(--text-dim); font-size:12px; line-height:1.5; }
+  .fnd-rule{ margin-top:10px; padding:10px 12px; border-left:3px solid var(--cyan); border-radius:8px; background:rgba(63,224,232,.06); color:var(--text); font-size:12.5px; line-height:1.55; }
   .mistake{ font-size: 13.5px; padding: 6px 0; }
   .mistake .bad{ color:#ff8a8a; } .mistake .good{ color:#7ee0a5; }
   .mistake .why{ color: var(--text-dim); font-size:12.5px; margin-top:2px; }
@@ -2911,6 +2916,81 @@
         {de:'rot',en:'red'},{de:'blau',en:'blue'},{de:'grün',en:'green'},{de:'gelb',en:'yellow'},
         {de:'schwarz',en:'black'},{de:'weiß',en:'white'}
       ]
+    },
+    cases: {
+      label: 'Cases',
+      note: 'A case tells you what job a noun is doing. Learn the role first, then the article change: nominative = subject, accusative = direct object, dative = receiver or indirect object.',
+      rule: 'Memory sentence: Der Mann gibt dem Kind den Apfel. The man (nominative) gives the child (dative) the apple (accusative).',
+      groups: [
+        { title:'1 · Nominative (Nominativ)', note:'Who or what performs the action? Articles: der / die / das / die; ein / eine / ein.', items:[
+          {de:'Der Mann schläft.',en:'The man is sleeping. · Who sleeps? der Mann'},
+          {de:'Die Frau arbeitet.',en:'The woman is working. · subject'},
+          {de:'Das Kind spielt.',en:'The child is playing. · subject'},
+          {de:'Das ist ein Hund.',en:'That is a dog. · after sein, stay nominative'}
+        ]},
+        { title:'2 · Accusative (Akkusativ)', note:'Who or what is directly affected? Only masculine articles visibly change: der → den, ein → einen.', items:[
+          {de:'Ich sehe den Mann.',en:'I see the man. · whom do I see?'},
+          {de:'Sie kauft einen Kaffee.',en:'She buys a coffee. · masculine object'},
+          {de:'Wir haben die Tasche.',en:'We have the bag. · feminine stays die'},
+          {de:'Er liest das Buch.',en:'He reads the book. · neuter stays das'}
+        ]},
+        { title:'3 · Dative (Dativ)', note:'To or for whom? Articles: dem / der / dem / den (+n on many plural nouns); einem / einer / einem.', items:[
+          {de:'Ich gebe dem Mann das Buch.',en:'I give the man the book. · receiver'},
+          {de:'Sie hilft einer Freundin.',en:'She helps a friend. · helfen takes dative'},
+          {de:'Wir danken den Lehrern.',en:'We thank the teachers. · plural: den Lehrern'},
+          {de:'Mir geht es gut.',en:'I am doing well. · mir is dative “to me”'}
+        ]},
+        { title:'Personal pronouns', note:'Nominative → accusative → dative. Notice ich → mich → mir and du → dich → dir.', items:[
+          {de:'ich · mich · mir',en:'I · me · to me'}, {de:'du · dich · dir',en:'you · you · to you'},
+          {de:'er · ihn · ihm',en:'he · him · to him'}, {de:'sie · sie · ihr',en:'she · her · to her'},
+          {de:'wir · uns · uns',en:'we · us · to us'}, {de:'ihr · euch · euch',en:'you all · you all · to you all'}
+        ]},
+        { title:'Prepositions choose cases', note:'Accusative: durch, für, gegen, ohne, um. Dative: aus, außer, bei, mit, nach, seit, von, zu. Two-way prepositions use accusative for destination and dative for location.', items:[
+          {de:'Das Geschenk ist für meinen Bruder.',en:'The gift is for my brother. · für + accusative'},
+          {de:'Ich fahre mit dem Bus.',en:'I travel by bus. · mit + dative'},
+          {de:'Ich gehe in die Küche.',en:'I go into the kitchen. · destination → accusative'},
+          {de:'Ich bin in der Küche.',en:'I am in the kitchen. · location → dative'}
+        ]}
+      ]
+    },
+    wordorder: {
+      label: 'Word order',
+      note: 'Track the conjugated verb: it is second in a main clause, first in a yes/no question, and last in a subordinate clause.',
+      rule: 'Position 2 means the second sentence element—not necessarily the second word: Heute | lerne | ich Deutsch.',
+      groups: [
+        { title:'Main clauses · verb second', items:[
+          {de:'Ich lerne heute Deutsch.',en:'I am learning German today.'},
+          {de:'Heute lerne ich Deutsch.',en:'Today I am learning German. · verb still second'},
+          {de:'In Berlin wohnt meine Schwester.',en:'My sister lives in Berlin. · one phrase before the verb'}
+        ]},
+        { title:'Questions', items:[
+          {de:'Kommst du morgen?',en:'Are you coming tomorrow? · verb first'},
+          {de:'Wann kommst du?',en:'When are you coming? · question word, then verb'}
+        ]},
+        { title:'Verb brackets and subordinate clauses', items:[
+          {de:'Ich stehe um sieben Uhr auf.',en:'I get up at seven. · separable prefix at the end'},
+          {de:'Ich habe das Buch gelesen.',en:'I have read the book. · participle at the end'},
+          {de:'Ich bleibe zu Hause, weil ich krank bin.',en:'I stay home because I am ill. · weil sends bin to the end'},
+          {de:'Ich weiß, dass er heute arbeitet.',en:'I know that he is working today. · dass sends arbeitet to the end'}
+        ]}
+      ]
+    },
+    articles: {
+      label: 'Gender & plurals',
+      note: 'Learn every noun as article + noun + plural. German gender is not always predictable, so “Tisch” is incomplete; learn “der Tisch, die Tische.”',
+      rule: 'Capitalize every German noun. Useful tendencies: -ung, -heit, -keit and -schaft are usually feminine; -chen and -lein are neuter; days, months and seasons are masculine.',
+      groups: [
+        { title:'Learn nouns in bundles', items:[
+          {de:'der Tisch · die Tische',en:'the table · the tables'}, {de:'die Zeitung · die Zeitungen',en:'the newspaper · the newspapers'},
+          {de:'das Buch · die Bücher',en:'the book · the books'}, {de:'das Mädchen · die Mädchen',en:'the girl · the girls'}
+        ]},
+        { title:'Negation: nicht or kein?', note:'Use kein with an indefinite or article-less noun. Use nicht for verbs, adjectives, adverbs, names, and definite nouns.', items:[
+          {de:'Ich habe keinen Hund.',en:'I do not have a dog. · kein + noun'},
+          {de:'Das ist nicht teuer.',en:'That is not expensive. · nicht + adjective'},
+          {de:'Ich komme heute nicht.',en:'I am not coming today. · negates the action'},
+          {de:'Das ist nicht mein Buch.',en:'That is not my book. · definite possessive'}
+        ]}
+      ]
     }
   };
 
@@ -2923,14 +3003,20 @@
     const c = FOUNDATIONS[fndCat];
     const tabs = Object.keys(FOUNDATIONS).map(k =>
       '<button class="fnd-tab'+(k===fndCat?' active':'')+'" data-cat="'+k+'">'+esc(FOUNDATIONS[k].label)+'</button>').join('');
-    const items = c.items.map(it =>
+    const renderItems = list => (list || []).map(it =>
       '<button class="fnd-item" data-say="'+esc(it.de)+'">'+
         '<span><span class="fnd-de">'+esc(it.de)+'</span><span class="fnd-en">'+esc(it.en)+'</span></span>'+
         '<span class="play-dot" aria-hidden="true">▶</span>'+
       '</button>').join('');
+    const content = c.groups ? c.groups.map(g =>
+      '<section class="fnd-group"><h3 class="fnd-group-head">'+esc(g.title)+'</h3>'+
+      (g.note ? '<p class="fnd-group-note">'+esc(g.note)+'</p>' : '')+
+      '<div class="fnd-grid">'+renderItems(g.items)+'</div></section>'
+    ).join('') : '<div class="fnd-grid">'+renderItems(c.items)+'</div>';
     foundationsBody.innerHTML =
       '<div class="fnd-tabs">'+tabs+'</div>'+
-      '<div class="fnd-grid">'+items+'</div>'+
+      content+
+      (c.rule ? '<div class="fnd-rule">'+esc(c.rule)+'</div>' : '')+
       (c.note ? '<p class="fnd-note">'+esc(c.note)+'</p>' : '');
   }
   if (foundationsBtn){
