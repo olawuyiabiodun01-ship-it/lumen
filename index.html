@@ -14,6 +14,18 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<!-- Three.js for the optional 3D avatar (avatar3d.js). If this CDN is blocked, the
+     3D module simply fails and the 2D face stays — the app is unaffected. -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script>
+  // Apply the saved theme before first paint so light-mode users see no flash.
+  try { document.documentElement.dataset.theme = localStorage.getItem('lumen-theme') || 'dark'; } catch (e) {}
+</script>
 <style>
   :root{
     --bg: #060710;
@@ -29,6 +41,26 @@
     --core-color: var(--violet);
     --radius: 18px;
   }
+
+  /* Light theme: flip the surfaces + text. --bg-deep intentionally stays dark
+     because it is the text colour used ON bright accent buttons/pills. */
+  :root[data-theme="light"]{
+    --bg: #F1F2F8;
+    --panel: #FFFFFF;
+    --panel-edge: rgba(20,22,55,0.12);
+    --text: #191A2B;
+    --text-dim: #5C5E76;
+  }
+  :root[data-theme="light"] body{
+    background-image:
+      linear-gradient(180deg, rgba(241,242,248,0.93) 0%, rgba(241,242,248,0.97) 55%, rgba(241,242,248,0.99) 100%),
+      url('lumen-bg.jpg');
+  }
+  /* A few overlays are white-on-dark by default; give them light-mode values. */
+  :root[data-theme="light"] .menu-item:hover,
+  :root[data-theme="light"] .quiz-opt.selected{ background: rgba(124,108,240,0.12); }
+  :root[data-theme="light"] .skel-bar,
+  :root[data-theme="light"] .skel-word{ background: linear-gradient(90deg, rgba(20,22,55,0.06) 25%, rgba(20,22,55,0.12) 37%, rgba(20,22,55,0.06) 63%); background-size: 400% 100%; }
 
   *{ box-sizing: border-box; }
 
@@ -62,6 +94,8 @@
   .login-screen{ align-items:center; justify-content:center; text-align:center; }
   .login-card{
     width:100%;
+    max-width: 380px;
+    margin: 0 auto;
     background: var(--panel);
     border: 1px solid var(--panel-edge);
     border-radius: var(--radius);
@@ -84,14 +118,15 @@
     width:100%;
     height: 42px;
     border-radius: 999px;
-    border: none;
-    background: var(--cyan);
-    color: var(--bg-deep);
+    border: 1px solid var(--panel-edge);
+    background: transparent;
+    color: var(--text);
     font-family:'Space Grotesk', sans-serif;
     font-weight: 500;
     font-size: 14px;
     cursor:pointer;
   }
+  #loginBtn:hover{ border-color: var(--violet); }
   #loginBtn:disabled{ opacity: 0.5; cursor:not-allowed; }
   .login-status{
     font-family:'JetBrains Mono', monospace;
@@ -134,6 +169,34 @@
     gap: 10px;
   }
   #googleBtn:hover{ background: #f3f3f3; }
+
+  /* ===== PAYWALL / SUBSCRIPTION ===== */
+  .trial-badge{
+    display:inline-block; margin: 2px 0 10px; padding: 4px 12px; border-radius: 999px;
+    background: rgba(63,224,232,0.12); color: var(--cyan);
+    font-family:'JetBrains Mono', monospace; font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .price-row{ display:flex; align-items:baseline; justify-content:center; gap:6px; margin: 6px 0 4px; }
+  .price-row .amount{ font-family:'Space Grotesk', sans-serif; font-size: 34px; font-weight:700; color: var(--text); }
+  .price-row .per{ color: var(--text-dim); font-size: 13px; }
+  .paywall-features{ list-style:none; text-align:left; margin: 16px auto 20px; max-width: 260px; display:grid; gap:9px; }
+  .paywall-features li{ color: var(--text); font-size: 13.5px; display:flex; gap:9px; align-items:flex-start; }
+  .paywall-features li::before{ content:'✓'; color: var(--cyan); font-weight:700; }
+  .subscribe-btn{
+    width:100%; height: 44px; border-radius: 999px; border:none; cursor:pointer;
+    background: var(--cyan); color: var(--bg-deep);
+    font-family:'Space Grotesk', sans-serif; font-weight:500; font-size: 14.5px;
+  }
+  .subscribe-btn:disabled{ opacity:0.5; cursor:not-allowed; }
+  .auth-foot{ margin-top: 16px; color: var(--text-dim); font-size: 11.5px; line-height:1.5; }
+  .auth-foot a, .text-link-inline{ color: var(--text-dim); text-decoration: underline; cursor:pointer; background:none; border:none; font:inherit; padding:0; }
+  .auth-foot a:hover, .text-link-inline:hover{ color: var(--text); }
+  .expiry-banner{
+    margin: 0 0 10px; padding: 9px 14px; border-radius: 12px; text-align:center;
+    background: rgba(255,199,115,0.12); border:1px solid rgba(255,199,115,0.3);
+    color: var(--amber); font-size: 12.5px;
+  }
+  .expiry-banner[hidden]{ display:none; }
 
   header{
     display:flex;
@@ -364,6 +427,31 @@
     100%{ transform: scale(1); }
   }
 
+  /* ---- Companion face (Phase 3 prototype: warm human + sci-fi glow) ---- */
+  #app .blob{ display:none; }                 /* the face replaces the orb blob */
+  .face-head{
+    fill: url(#faceGrad); stroke: rgba(255,255,255,0.4); stroke-width:0.6;
+    transform-box: fill-box; transform-origin: center;
+    animation: breathe 4.6s ease-in-out infinite;
+  }
+  .face-core{ fill:#EAFCFF; animation: coreGlow 3s ease-in-out infinite; }
+  @keyframes coreGlow{ 0%,100%{ opacity:.6; } 50%{ opacity:1; } }
+  .eye-white{ fill:#1c1338; }
+  .iris{ fill: var(--cyan, #4fd6e0); }
+  .pupil{ fill:#0a0716; }
+  .glint{ fill:#ffffff; opacity:.92; }
+  .eye{ transform-box: fill-box; transform-origin: center; transition: transform .09s ease; }
+  .face.blink .eye{ transform: scaleY(0.08); }
+  .brow{ fill:none; stroke:#8a6cf5; stroke-width:3; stroke-linecap:round; opacity:.9; }
+  .brows{ transition: transform .2s ease; }
+  .mouth-smile{ fill:none; stroke:#6a3ad6; stroke-width:4; stroke-linecap:round; transition: opacity .1s ease; }
+  .mouth-open{ fill:#3a1f6e; }
+  /* per-state expression tweaks (data-status is still driven by the controller) */
+  #app[data-status="celebrating"] .brows,
+  #app[data-status="encouraging"] .brows{ transform: translateY(-3px); }
+  #app[data-status="celebrating"] .mouth-smile{ stroke-width:5; }
+  #app[data-status="thinking"] .eyes{ transform: translateY(-2px); }
+
   #app[data-status="listening"] .core-svg{ filter: hue-rotate(135deg) saturate(1.35); }
   #app[data-status="listening"] .blob{ animation: breathe 1.4s ease-in-out infinite; }
   #app[data-status="thinking"] .core-svg{ filter: hue-rotate(70deg) saturate(0.85); }
@@ -391,6 +479,12 @@
   #app[data-status="encouraging"] .core-svg{ filter: hue-rotate(20deg) saturate(1.25) brightness(1.08); }
   #app[data-status="encouraging"] .blob{ animation: encourage 1.6s ease-in-out infinite; transform-origin: 120px 120px; }
 
+  .offline-banner{
+    position:fixed; top:0; left:0; right:0; z-index:200; text-align:center;
+    font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:.02em;
+    padding:6px 12px; background:#e0a54a; color:#1a1206;
+  }
+  .offline-banner[hidden]{ display:none; }
   .wake-overlay{
     position:absolute; inset:0;
     border-radius: 50%;
@@ -463,6 +557,10 @@
     background: rgba(63,224,232,0.10);
     border: 1px solid rgba(63,224,232,0.25);
   }
+  /* German highlighting: LUMEN wraps German in **markers**; we render them bold +
+     warm so the learner can spot and follow the German while it's spoken aloud. */
+  .msg-bot .de{ font-weight:700; color:#e6a23c; }
+  :root[data-theme="light"] .msg-bot .de{ color:#b0741a; }
   .msg-system{
     align-self: center;
     color: var(--text-dim);
@@ -547,20 +645,218 @@
   @media (prefers-reduced-motion: reduce){
     .ring, .blob, .particles, .blob.pulse{ animation: none !important; }
   }
+
+  /* ===== DAILY GERMAN LESSON ===== */
+  .lesson-modal{
+    position: fixed; inset: 0; background: rgba(3,4,10,0.82);
+    display:flex; align-items:flex-start; justify-content:center;
+    z-index: 30; padding: 16px; overflow-y:auto;
+  }
+  .lesson-modal[hidden]{ display:none; }
+  .lesson-card{
+    width:100%; max-width: 560px; margin: 24px auto;
+    background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: var(--radius); padding: 22px;
+  }
+  .lesson-card-head{
+    display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom: 8px;
+  }
+  .lesson-word{
+    font-family:'Space Grotesk', sans-serif; font-size: 34px; font-weight:700;
+    margin: 2px 0 4px; color: var(--text); line-height:1.05;
+  }
+  .lesson-meaning{ color: var(--text); font-size: 15px; margin: 0 0 4px; }
+  .lesson-meta{ display:flex; gap:8px; flex-wrap:wrap; margin: 8px 0 4px; }
+  .lesson-pill{
+    font-family:'JetBrains Mono', monospace; font-size: 10.5px; letter-spacing:.04em;
+    padding: 3px 9px; border-radius: 999px; border:1px solid var(--panel-edge);
+    color: var(--text-dim); background: var(--bg);
+  }
+  .lesson-pill.level{ color: var(--bg-deep); background: var(--cyan); border-color:transparent; }
+  .lesson-pill.review{ color: var(--bg-deep); background: var(--amber); border-color:transparent; }
+  .lesson-section{ margin-top: 20px; border-top: 1px solid var(--panel-edge); padding-top: 16px; }
+  .lesson-section:first-of-type{ border-top:none; }
+  .lesson-section h3{
+    font-family:'Space Grotesk', sans-serif; font-size: 12.5px; text-transform:uppercase;
+    letter-spacing:.09em; color: var(--text-dim); margin: 0 0 10px;
+  }
+  .lesson-btn{
+    display:inline-flex; align-items:center; gap:6px; height: 34px; padding: 0 14px;
+    border-radius: 999px; border: 1px solid var(--panel-edge); background: var(--bg);
+    color: var(--text); font-family:'Inter', sans-serif; font-size: 13px; cursor:pointer;
+  }
+  .lesson-btn:hover{ border-color: var(--violet); }
+  .lesson-btn.primary{ background: var(--violet); color:#fff; border-color:transparent; }
+  .lesson-btn.mini{ height: 28px; padding: 0 10px; font-size: 12px; }
+  .lesson-btn:disabled{ opacity:.5; cursor:default; }
+  .pron-row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .lesson-ipa{ color: var(--text-dim); font-family:'JetBrains Mono', monospace; font-size: 13px; }
+  .conj-table{ width:100%; border-collapse:collapse; font-size: 13.5px; }
+  .conj-table td{ padding: 5px 8px; border-bottom: 1px solid var(--panel-edge); vertical-align:top; }
+  .conj-table td:first-child{ color: var(--text-dim); white-space:nowrap; width: 38%; }
+  .kv{ display:flex; gap:8px; font-size: 13.5px; padding: 4px 0; }
+  .kv .k{ color: var(--text-dim); min-width: 92px; }
+  .ex-item{ padding: 8px 0; border-bottom: 1px solid var(--panel-edge); }
+  .ex-item:last-child{ border-bottom:none; }
+  .ex-de{ display:flex; align-items:center; gap:8px; color: var(--text); font-size: 14px; }
+  .ex-en{ color: var(--text-dim); font-size: 12.5px; margin-top: 2px; }
+  .ex-tense{ color: var(--violet); font-size: 11px; font-family:'JetBrains Mono', monospace; }
+  .chip-row{ display:flex; gap:7px; flex-wrap:wrap; }
+  .chip{
+    padding: 5px 11px; border-radius: 999px; border:1px solid var(--panel-edge);
+    background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer;
+  }
+  .chip:hover{ border-color: var(--cyan); }
+  .chip.static{ cursor:default; color: var(--text-dim); }
+  .chip.static:hover{ border-color: var(--panel-edge); }
+  .play-dot{
+    display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px;
+    border-radius:50%; border:1px solid var(--panel-edge); background:var(--bg); color:var(--violet);
+    cursor:pointer; flex:0 0 auto; font-size:11px;
+  }
+  .play-dot:hover{ border-color: var(--violet); }
+  /* Foundations (Grundlagen) */
+  .fnd-intro{ color: var(--text-dim); font-size: 13px; margin: 2px 0 16px; }
+  .fnd-tabs{ display:flex; gap:7px; flex-wrap:wrap; margin: 0 0 16px; }
+  .fnd-tab{
+    padding: 6px 13px; border-radius: 999px; border:1px solid var(--panel-edge);
+    background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer;
+    font-family:'Inter', sans-serif;
+  }
+  .fnd-tab:hover{ border-color: var(--cyan); }
+  .fnd-tab.active{ background: var(--violet); color:#fff; border-color:transparent; }
+  .fnd-grid{ display:grid; grid-template-columns: repeat(auto-fill, minmax(130px,1fr)); gap:8px; }
+  .fnd-item{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding: 10px 12px; border:1px solid var(--panel-edge); border-radius: 12px;
+    background: var(--bg); color: var(--text); cursor:pointer; text-align:left; width:100%;
+    transition: border-color .15s ease, transform .05s ease;
+  }
+  .fnd-item:hover{ border-color: var(--violet); }
+  .fnd-item:active{ transform: scale(0.97); }
+  .fnd-de{ display:block; font-family:'Space Grotesk', sans-serif; font-weight:600; font-size: 15px; color: var(--text); line-height:1.2; }
+  .fnd-en{ display:block; color: var(--text-dim); font-size: 11.5px; margin-top: 2px; }
+  .fnd-note{ color: var(--text-dim); font-size: 12.5px; line-height:1.55; margin: 16px 0 0; border-top:1px solid var(--panel-edge); padding-top: 12px; }
+  .fnd-group{ margin-top:18px; }
+  .fnd-group:first-of-type{ margin-top:0; }
+  .fnd-group-head{ margin:0 0 8px; font-family:'Space Grotesk',sans-serif; font-size:14px; color:var(--text); }
+  .fnd-group-note{ margin:-3px 0 10px; color:var(--text-dim); font-size:12px; line-height:1.5; }
+  .fnd-rule{ margin-top:10px; padding:10px 12px; border-left:3px solid var(--cyan); border-radius:8px; background:rgba(63,224,232,.06); color:var(--text); font-size:12.5px; line-height:1.55; }
+  .mistake{ font-size: 13.5px; padding: 6px 0; }
+  .mistake .bad{ color:#ff8a8a; } .mistake .good{ color:#7ee0a5; }
+  .mistake .why{ color: var(--text-dim); font-size:12.5px; margin-top:2px; }
+  /* quiz */
+  .quiz-q{ margin-bottom: 14px; }
+  .quiz-q .q{ font-size: 13.5px; margin-bottom: 7px; }
+  .quiz-q .qnum{ color: var(--text-dim); font-family:'JetBrains Mono', monospace; font-size:11px; }
+  .quiz-opts{ display:flex; flex-direction:column; gap:6px; }
+  .quiz-opt{
+    text-align:left; padding: 8px 12px; border-radius: 10px; border:1px solid var(--panel-edge);
+    background: var(--bg); color: var(--text); font-size: 13px; cursor:pointer;
+  }
+  .quiz-opt:hover{ border-color: var(--violet); }
+  .quiz-opt.selected{ border-color: var(--violet); background: rgba(124,108,240,0.14); }
+  .quiz-opt.correct{ border-color:#4bbf7b; background: rgba(75,191,123,0.16); }
+  .quiz-opt.wrong{ border-color:#e06767; background: rgba(224,103,103,0.16); }
+  .quiz-input{
+    width:100%; height:38px; border-radius:10px; border:1px solid var(--panel-edge);
+    background: var(--bg); color: var(--text); padding: 0 12px; font-size:13.5px; font-family:'Inter',sans-serif;
+  }
+  .quiz-feedback{ font-size:12.5px; margin-top:6px; }
+  .quiz-feedback.ok{ color:#7ee0a5; } .quiz-feedback.no{ color:#ff8a8a; }
+  /* progress */
+  .score-grid{ display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; }
+  .score-tile{ background: var(--bg); border:1px solid var(--panel-edge); border-radius:12px; padding:12px; }
+  .score-tile .label{ color: var(--text-dim); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  .score-tile .val{ font-family:'Space Grotesk',sans-serif; font-size:22px; margin-top:4px; }
+  .spk-result{ font-size:13.5px; margin-top:10px; }
+  .spk-heard{ color: var(--text-dim); }
+  .spk-heard b{ color: var(--text); }
+  .lesson-empty{ color: var(--text-dim); font-size:13.5px; }
+  /* notebook */
+  .nb-filters{ display:flex; gap:7px; flex-wrap:wrap; margin-bottom: 14px; }
+  .nb-filters select{
+    height:32px; border-radius:999px; border:1px solid var(--panel-edge); background:var(--bg);
+    color:var(--text); font-size:12px; padding: 0 10px; font-family:'Inter',sans-serif;
+  }
+  .nb-row{ display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--panel-edge); }
+  .nb-row .w{ color:var(--text); font-size:14px; }
+  .nb-row .sub{ color:var(--text-dim); font-size:11.5px; font-family:'JetBrains Mono',monospace; }
+  .nb-status{ font-size:10.5px; font-family:'JetBrains Mono',monospace; padding:2px 8px; border-radius:999px; border:1px solid var(--panel-edge); }
+  .nb-status.mastered{ color:var(--bg-deep); background:#7ee0a5; border-color:transparent; }
+  .nb-status.difficult{ color:var(--bg-deep); background:var(--amber); border-color:transparent; }
+  .nb-status.learning{ color:var(--text-dim); }
+  .header-lesson-btn{
+    font-family:'JetBrains Mono', monospace; font-size: 10.5px; color: var(--cyan);
+    background:none; border:none; text-decoration:underline; text-decoration-color: rgba(63,224,232,0.4);
+    cursor:pointer; padding:0;
+  }
+  .header-lesson-btn:hover{ color: var(--text); }
+
+  /* ===== HEADER DROPDOWN MENU ===== */
+  .menu-wrap{ position: relative; }
+  .menu-btn{
+    width: 34px; height: 34px; border-radius: 10px; cursor:pointer;
+    border: 1px solid var(--panel-edge); background: var(--panel); color: var(--text-dim);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .menu-btn:hover{ color: var(--text); border-color: var(--violet); }
+  .menu-dropdown{
+    position: absolute; right: 0; top: 40px; z-index: 40;
+    min-width: 210px; padding: 6px;
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 14px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.5);
+    display:flex; flex-direction: column; gap: 1px;
+  }
+  .menu-dropdown[hidden]{ display:none; }
+  .menu-item{
+    text-align:left; padding: 9px 12px; border-radius: 9px; border:none; cursor:pointer;
+    background: transparent; color: var(--text); font-family:'Inter',sans-serif; font-size: 13.5px;
+  }
+  .menu-item:hover{ background: rgba(124,108,240,0.16); }
+  .menu-item[hidden]{ display:none; }
+  .menu-sep{ height:1px; background: var(--panel-edge); margin: 5px 4px; }
+
+  /* ===== TEXTBOOK LESSON SECTIONS ===== */
+  .reading-box{
+    background: var(--bg); border:1px solid var(--panel-edge); border-radius: 12px; padding: 14px;
+  }
+  .reading-box .r-title{ font-family:'Space Grotesk',sans-serif; font-size: 14px; margin-bottom: 8px; display:flex; align-items:center; gap:8px; }
+  .reading-box .r-de{ font-size: 14.5px; line-height: 1.6; color: var(--text); white-space: pre-line; }
+  .reading-box .r-en{ font-size: 12.5px; line-height: 1.55; color: var(--text-dim); margin-top: 8px; white-space: pre-line; }
+  .grammar-explainer{ font-size: 13.5px; line-height: 1.6; color: var(--text); }
+  .ex-block{ padding: 12px 0; border-bottom: 1px solid var(--panel-edge); }
+  .ex-block:last-child{ border-bottom:none; }
+  .ex-kind{ color: var(--violet); font-size: 10.5px; font-family:'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:.05em; }
+  .ex-prompt{ font-size: 13.5px; margin: 5px 0 8px; color: var(--text); }
+  .ex-tokens{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .ex-token{ padding: 5px 10px; border-radius: 8px; border:1px solid var(--panel-edge); background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer; }
+  .ex-token:hover{ border-color: var(--violet); }
+  .ex-match{ display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .ex-match .col{ display:flex; flex-direction:column; gap:6px; }
+  .ex-match-item{ padding: 8px 10px; border-radius:9px; border:1px solid var(--panel-edge); background: var(--bg); color: var(--text); font-size: 12.5px; cursor:pointer; text-align:left; }
+  .ex-match-item.sel{ border-color: var(--violet); background: rgba(124,108,240,0.14); }
+  .ex-match-item.done{ opacity: .5; cursor:default; border-color:#4bbf7b; }
+  /* lesson loading skeleton */
+  .lesson-skeleton{ padding: 4px 0; }
+  .skel-word{ height: 30px; width: 45%; border-radius: 8px; margin-bottom: 12px; }
+  .skel-sec{ margin-top: 18px; display:grid; gap: 9px; }
+  .skel-bar, .skel-word{ background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.11) 37%, rgba(255,255,255,0.05) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
+  .skel-bar{ height: 12px; border-radius: 6px; }
+  @keyframes shimmer{ 0%{ background-position: 100% 0; } 100%{ background-position: 0 0; } }
 </style>
 </head>
 <body>
 
+  <div class="offline-banner" id="offlineBanner" hidden>● Offline — Foundations and past chats still work; live chat &amp; new lessons need a connection.</div>
+
   <!-- ====== LOGIN GATE ====== -->
   <div class="login-screen" id="loginScreen">
     <div class="login-card">
-      <span class="eyebrow">access</span>
+      <span class="eyebrow">your german companion</span>
       <h1>Lumen</h1>
-      <p class="login-copy">Ask the admin to add your email to the approved list first, then sign in below with a magic link — no password needed.</p>
-      <input id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" />
-      <button id="loginBtn">send magic link</button>
-      <p class="login-status" id="loginStatus"></p>
-      <div class="login-divider">or</div>
+      <span class="trial-badge">7-day free trial</span>
+      <p class="login-copy">Sign in to begin — it only takes a second.</p>
       <button id="googleBtn">
         <svg width="18" height="18" viewBox="0 0 18 18">
           <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84c-.21 1.13-.85 2.09-1.81 2.73v2.27h2.92c1.71-1.57 2.69-3.88 2.69-6.64z"/>
@@ -568,8 +864,33 @@
           <path fill="#FBBC05" d="M3.97 10.7c-.18-.54-.28-1.11-.28-1.7s.1-1.16.28-1.7V4.96H.96C.35 6.18 0 7.55 0 9s.35 2.82.96 4.04l3.01-2.34z"/>
           <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0 5.48 0 2.44 2.02.96 4.96l3.01 2.34C4.68 5.16 6.66 3.58 9 3.58z"/>
         </svg>
-        Sign in with Google
+        Continue with Google
       </button>
+      <div class="login-divider">or use email</div>
+      <input id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" />
+      <button id="loginBtn">Email me a sign-in link</button>
+      <p class="login-status" id="loginStatus"></p>
+      <p class="auth-foot">By continuing you agree to the terms of use. We never charge without showing you the price first.</p>
+    </div>
+  </div>
+
+  <!-- ====== PAYWALL / SUBSCRIBE ====== -->
+  <div class="login-screen" id="paywallScreen" hidden>
+    <div class="login-card">
+      <span class="eyebrow" id="paywallEyebrow">start learning</span>
+      <h1 id="paywallHeading">Start your free trial</h1>
+      <span class="trial-badge" id="paywallBadge">7 days free, then</span>
+      <!-- Display price only — the real amount is set on your Stripe Price. Keep them in sync. -->
+      <div class="price-row"><span class="amount" id="paywallPrice">€9.99</span><span class="per">/ month</span></div>
+      <ul class="paywall-features">
+        <li>Daily German lesson with a native voice</li>
+        <li>Hands-free conversation practice</li>
+        <li>Gentle corrections &amp; spaced repetition</li>
+        <li>Your personal vocabulary notebook</li>
+      </ul>
+      <button class="subscribe-btn" id="subscribeBtn">Start 7-day free trial</button>
+      <p class="login-status" id="paywallStatus"></p>
+      <p class="auth-foot">Cancel anytime in one click. <button class="text-link-inline" id="paywallSignOut">sign out</button></p>
     </div>
   </div>
 
@@ -586,10 +907,26 @@
           <button class="lang-btn active" data-lang="de" id="langDe">DE</button>
         </div>
         <span class="mic-lang-caption">mic hears this</span>
-        <div class="text-link-row">
-          <button class="reset-link" id="resetBtn">forget our chats</button>
-          <button class="reset-link" id="signOutBtn">sign out</button>
-          <button class="reset-link" id="adminBtn" hidden>usage</button>
+        <div class="menu-wrap">
+          <button class="menu-btn" id="menuBtn" aria-haspopup="true" aria-expanded="false" aria-label="menu">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <rect x="2" y="4" width="14" height="1.6" rx="0.8" fill="currentColor"/>
+              <rect x="2" y="8.2" width="14" height="1.6" rx="0.8" fill="currentColor"/>
+              <rect x="2" y="12.4" width="14" height="1.6" rx="0.8" fill="currentColor"/>
+            </svg>
+          </button>
+          <div class="menu-dropdown" id="menuDropdown" hidden role="menu">
+            <button class="menu-item" id="lessonBtn" role="menuitem">Today's lesson</button>
+            <button class="menu-item" id="notebookBtn" role="menuitem">Vocabulary notebook</button>
+            <button class="menu-item" id="foundationsBtn" role="menuitem">Foundations</button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" id="themeBtn" role="menuitem">Light mode</button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" id="manageBtn" role="menuitem">Manage subscription</button>
+            <button class="menu-item" id="resetBtn" role="menuitem">Forget our chats</button>
+            <button class="menu-item" id="signOutBtn" role="menuitem">Sign out</button>
+            <button class="menu-item" id="adminBtn" role="menuitem" hidden>Usage (admin)</button>
+          </div>
         </div>
       </div>
     </header>
@@ -613,6 +950,45 @@
       </div>
     </div>
 
+    <!-- ====== DAILY GERMAN LESSON ====== -->
+    <div class="lesson-modal" id="lessonModal" hidden>
+      <div class="lesson-card">
+        <div class="lesson-card-head">
+          <span class="eyebrow">today's german word</span>
+          <button class="reset-link" id="lessonCloseBtn">close</button>
+        </div>
+        <div id="lessonContent"><p class="lesson-empty">Loading today's lesson…</p></div>
+      </div>
+    </div>
+
+    <div class="lesson-modal" id="notebookModal" hidden>
+      <div class="lesson-card">
+        <div class="lesson-card-head">
+          <span class="eyebrow">vocabulary notebook</span>
+          <button class="reset-link" id="notebookCloseBtn">close</button>
+        </div>
+        <div class="nb-filters">
+          <select id="nbPos"><option value="">all types</option><option value="verb">verbs</option><option value="noun">nouns</option><option value="adjective">adjectives</option></select>
+          <select id="nbStatus"><option value="">any status</option><option value="learning">learning</option><option value="difficult">difficult</option><option value="mastered">mastered</option></select>
+          <select id="nbLevel"><option value="">any level</option><option value="A1">A1</option><option value="A2">A2</option><option value="B1">B1</option><option value="B2">B2</option><option value="C1">C1</option><option value="C2">C2</option></select>
+        </div>
+        <div id="notebookBody"><p class="lesson-empty">Loading…</p></div>
+      </div>
+    </div>
+
+    <div class="lesson-modal" id="foundationsModal" hidden>
+      <div class="lesson-card">
+        <div class="lesson-card-head">
+          <span class="eyebrow">foundations · grundlagen</span>
+          <button class="reset-link" id="foundationsCloseBtn">close</button>
+        </div>
+        <p class="fnd-intro">The building blocks of German — tap anything to hear it spoken.</p>
+        <div id="foundationsBody"></div>
+      </div>
+    </div>
+
+    <div class="expiry-banner" id="graceBanner" hidden></div>
+
     <main class="stage">
       <div class="core-wrap" id="coreWrap">
         <svg class="core-svg" viewBox="0 0 240 240" aria-hidden="true">
@@ -628,6 +1004,15 @@
             <filter id="softBlur" x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="3.2"/>
             </filter>
+            <radialGradient id="faceGrad" cx="42%" cy="34%" r="72%">
+              <stop offset="0%" stop-color="#FBEFFF"/>
+              <stop offset="55%" stop-color="#E6D4FF"/>
+              <stop offset="100%" stop-color="#B79BFF"/>
+            </radialGradient>
+            <filter id="faceGlow" x="-45%" y="-45%" width="190%" height="190%">
+              <feGaussianBlur stdDeviation="3.4" result="b"/>
+              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
           </defs>
           <circle class="halo" cx="120" cy="120" r="105"/>
           <polygon class="ring" points="120,28 197,72 197,168 120,212 43,168 43,72"/>
@@ -637,6 +1022,30 @@
             <circle cx="120" cy="22" r="3.2"/>
             <circle cx="206" cy="150" r="2.4"/>
             <circle cx="48" cy="160" r="2.8"/>
+          </g>
+          <g class="face" id="lumenFace" filter="url(#faceGlow)">
+            <ellipse class="face-head" cx="120" cy="126" rx="43" ry="50"/>
+            <circle class="face-core" cx="120" cy="90" r="4.2"/>
+            <g class="brows">
+              <path class="brow" d="M96,109 q10,-5 19,-1"/>
+              <path class="brow" d="M125,108 q9,-4 19,1"/>
+            </g>
+            <g class="eyes">
+              <g class="eye">
+                <ellipse class="eye-white" cx="105" cy="121" rx="9" ry="11"/>
+                <circle class="iris" cx="105" cy="122" r="5"/>
+                <circle class="pupil" cx="105" cy="122" r="2.4"/>
+                <circle class="glint" cx="103" cy="119" r="1.4"/>
+              </g>
+              <g class="eye">
+                <ellipse class="eye-white" cx="135" cy="121" rx="9" ry="11"/>
+                <circle class="iris" cx="135" cy="122" r="5"/>
+                <circle class="pupil" cx="135" cy="122" r="2.4"/>
+                <circle class="glint" cx="133" cy="119" r="1.4"/>
+              </g>
+            </g>
+            <path class="mouth-smile" id="mouthSmile" d="M104,150 q16,14 32,0"/>
+            <ellipse class="mouth-open" id="mouthOpen" cx="120" cy="152" rx="11" ry="0"/>
           </g>
         </svg>
         <button class="wake-overlay" id="wakeOverlay">tap to wake lumen</button>
@@ -667,6 +1076,10 @@
 
 <!-- Companion architecture (window.Lumen) — must load before the main app script below. -->
 <script src="avatar.js"></script>
+<!-- 3D avatar (avatar3d.js) is temporarily disabled: the placeholder model didn't
+     render on the target device. Re-enable this line once a real Ready Player Me
+     avatar URL is set in avatar3d.js (MODEL_URL). The 2D face is the active avatar.
+<script type="module" src="avatar3d.js"></script> -->
 <script>
 (function(){
   // ====== FILL THESE IN from Supabase: Project Settings -> API ======
@@ -674,8 +1087,18 @@
   const SUPABASE_ANON_KEY = 'sb_publishable_8hgovw8SLg4S4ZR2-p26Sg_v3CGpTPg';
   // ====================================================================
 
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // `flowType: 'implicit'` returns the session in the redirect URL itself rather
+  // than depending on a pre-redirect verifier stored in the browser — which iOS
+  // Safari/WebKit wipes across the Google round-trip, dropping users back to the
+  // login page. Implicit flow fixes iPhone Google sign-in and works everywhere.
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
+  });
+  // A clean redirect target (no stray query/hash from a previous attempt), which
+  // must be listed under Supabase → Authentication → URL Configuration.
+  const REDIRECT_URL = window.location.origin + window.location.pathname;
   const EDGE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/lumen-chat';
+  const STRIPE_CHECKOUT_URL = SUPABASE_URL + '/functions/v1/stripe-checkout';
 
   // Purely for showing/hiding the "usage" button — the real security check
   // happens server-side in the Edge Function regardless of this.
@@ -700,6 +1123,13 @@
   const unsupportedNote = document.getElementById('unsupportedNote');
   const resetBtn = document.getElementById('resetBtn');
   const signOutBtn = document.getElementById('signOutBtn');
+  const paywallScreen = document.getElementById('paywallScreen');
+  const subscribeBtn = document.getElementById('subscribeBtn');
+  const paywallStatus = document.getElementById('paywallStatus');
+  const paywallSignOut = document.getElementById('paywallSignOut');
+  const paywallHeading = document.getElementById('paywallHeading');
+  const paywallEyebrow = document.getElementById('paywallEyebrow');
+  const paywallBadge = document.getElementById('paywallBadge');
   const adminBtn = document.getElementById('adminBtn');
   const adminModal = document.getElementById('adminModal');
   const adminBody = document.getElementById('adminBody');
@@ -727,6 +1157,9 @@
   let waveBars = [];
   let audioCtx = null;
   let analyser = null;
+  let lessonBusy = false;         // true while a lesson modal / speaking practice owns the mic
+  let currentLesson = null;       // { curriculum, content, is_review, date } for today's word
+  let lessonRecognition = null;   // dedicated recognizer for speaking practice (separate from chat)
 
   // ---------- AUTH ----------
   async function initAuth(){
@@ -736,19 +1169,145 @@
       session = newSession;
       updateAuthUI();
     });
-    updateAuthUI();
+    await updateAuthUI();
+    handleCheckoutReturn();
   }
 
-  function updateAuthUI(){
-    if (session){
-      loginScreen.setAttribute('hidden', '');
-      appEl.removeAttribute('hidden');
-      const isAdmin = (session.user?.email || '').toLowerCase() === ADMIN_EMAIL;
-      adminBtn.toggleAttribute('hidden', !isAdmin);
-    } else {
-      loginScreen.removeAttribute('hidden');
-      appEl.setAttribute('hidden', '');
+  // After returning from Stripe Checkout, the subscription webhook can land a
+  // moment later — so if entitlement isn't active yet, re-check a few times
+  // before giving up. Also strips the query param so a refresh is clean.
+  function handleCheckoutReturn(){
+    const params = new URLSearchParams(location.search);
+    if (params.get('checkout') !== 'success') return;
+    history.replaceState({}, '', location.pathname);
+    if (paywallStatus) paywallStatus.textContent = 'activating your subscription…';
+    let tries = 0;
+    const poll = setInterval(async () => {
+      tries++;
+      await updateAuthUI();
+      const ok = entitlementState && entitlementState !== 'none' && entitlementState !== 'expired';
+      if (ok || tries >= 6) clearInterval(poll);
+    }, 1500);
+  }
+
+  // Which of the three screens is visible: 'login' | 'paywall' | 'app'.
+  function showScreen(which){
+    loginScreen.toggleAttribute('hidden', which !== 'login');
+    paywallScreen.toggleAttribute('hidden', which !== 'paywall');
+    appEl.toggleAttribute('hidden', which !== 'app');
+  }
+
+  let entitlementState = 'none';
+
+  // Server-authoritative entitlement check. A 200 means allowed (covers both a
+  // valid subscription AND the approved_users comp/admin override); a 402 means
+  // denied, with a `state` telling us which paywall copy to show. On any other
+  // error we stay optimistic and let per-request 402s catch a real lapse, so a
+  // transient hiccup never locks a paying user out.
+  async function fetchEntitlement(){
+    try{
+      const res = await fetch(EDGE_FUNCTION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ mode: 'entitlement' })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 402) return { entitled: false, state: j.state || 'none' };
+      if (res.ok) return { entitled: true, state: j.state || 'active' };
+      return { entitled: true, state: 'active' };
+    }catch(e){ console.error('entitlement check failed:', e); return { entitled: true, state: 'active' }; }
+  }
+
+  function renderPaywall(state){
+    const expired = state === 'expired' || state === 'grace';
+    paywallEyebrow.textContent = expired ? 'welcome back' : 'start learning';
+    paywallHeading.textContent = expired ? 'Your subscription has ended' : 'Start your free trial';
+    paywallBadge.textContent = expired ? 'resubscribe to continue' : '7 days free, then';
+    subscribeBtn.textContent = expired ? 'Resubscribe' : 'Start 7-day free trial';
+  }
+  function goToPaywall(state){
+    entitlementState = state || 'expired';
+    renderPaywall(entitlementState);
+    showScreen('paywall');
+  }
+
+  async function updateAuthUI(){
+    if (!session){ showScreen('login'); return; }
+    const isAdmin = (session.user?.email || '').toLowerCase() === ADMIN_EMAIL;
+    adminBtn.toggleAttribute('hidden', !isAdmin);
+    const ent = await fetchEntitlement();
+    entitlementState = ent.state;
+    if (ent.entitled){ showScreen('app'); maybeShowGraceBanner(); }
+    else goToPaywall(ent.state);
+  }
+
+  // Redirect to a Stripe-hosted page. `action`: 'checkout' (start/resubscribe)
+  // or 'portal' (self-serve manage/cancel). The card is entered on Stripe, never
+  // here — the browser only ever receives a redirect URL.
+  async function startCheckout(action){
+    const isCheckout = (action || 'checkout') === 'checkout';
+    if (isCheckout){ subscribeBtn.disabled = true; paywallStatus.textContent = 'opening secure checkout…'; }
+    try{
+      const res = await fetch(STRIPE_CHECKOUT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ action: action || 'checkout' })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.url) throw new Error(j.error || ('checkout failed (' + res.status + ')'));
+      window.location.href = j.url;
+    }catch(e){
+      console.error('checkout failed:', e);
+      if (isCheckout){ paywallStatus.textContent = 'Something went wrong. Please try again.'; subscribeBtn.disabled = false; }
+      else alert('Could not open the billing portal. Please try again.');
     }
+  }
+  subscribeBtn.addEventListener('click', () => startCheckout('checkout'));
+  paywallSignOut.addEventListener('click', async () => { await sb.auth.signOut(); });
+
+  // Gentle in-app banner while a subscription is in its dunning grace window.
+  function maybeShowGraceBanner(){
+    const b = document.getElementById('graceBanner');
+    if (!b) return;
+    if (entitlementState === 'grace'){
+      b.textContent = "Your last payment didn't go through — tap to update your card and keep access.";
+      b.hidden = false;
+    } else {
+      b.hidden = true;
+    }
+  }
+  const graceBannerEl = document.getElementById('graceBanner');
+  if (graceBannerEl) graceBannerEl.addEventListener('click', () => startCheckout('portal'));
+  const manageBtn = document.getElementById('manageBtn');
+  if (manageBtn) manageBtn.addEventListener('click', () => startCheckout('portal'));
+
+  // ---- Header dropdown menu ----
+  const menuBtn = document.getElementById('menuBtn');
+  const menuDropdown = document.getElementById('menuDropdown');
+  function closeMenu(){ menuDropdown.hidden = true; menuBtn.setAttribute('aria-expanded', 'false'); }
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = menuDropdown.hidden;
+    menuDropdown.hidden = !willOpen;
+    menuBtn.setAttribute('aria-expanded', String(willOpen));
+  });
+  menuDropdown.addEventListener('click', () => closeMenu()); // any item choice closes the menu
+  document.addEventListener('click', (e) => {
+    if (!menuDropdown.hidden && !e.target.closest('.menu-wrap')) closeMenu();
+  });
+
+  // ---- Light / dark theme toggle (persisted; applied pre-paint in <head>) ----
+  const themeBtn = document.getElementById('themeBtn');
+  function currentTheme(){ try { return localStorage.getItem('lumen-theme') || 'dark'; } catch(e){ return 'dark'; } }
+  function updateThemeLabel(){ if (themeBtn) themeBtn.textContent = currentTheme() === 'light' ? 'Dark mode' : 'Light mode'; }
+  if (themeBtn){
+    updateThemeLabel();
+    themeBtn.addEventListener('click', () => {
+      const next = currentTheme() === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem('lumen-theme', next); } catch(e){}
+      updateThemeLabel();
+    });
   }
 
   loginBtn.addEventListener('click', async () => {
@@ -759,7 +1318,7 @@
     try {
       const { error } = await sb.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: window.location.href }
+        options: { emailRedirectTo: REDIRECT_URL }
       });
       if (error){
         console.error('signInWithOtp error:', error);
@@ -780,7 +1339,7 @@
     loginStatus.textContent = 'opening Google…';
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.href }
+      options: { redirectTo: REDIRECT_URL }
     });
     // On success this redirects away immediately, so there's nothing further
     // to do here. We only ever reach this line if it failed to even start.
@@ -959,10 +1518,19 @@
   langEn.addEventListener('click', () => setMicLang('en'));
   langDe.addEventListener('click', () => setMicLang('de'));
 
+  // Turn LUMEN's **German** markers into a highlighted span so the learner can
+  // spot and follow the German while it's spoken. Complete **..** pairs become a
+  // span; any stray/unclosed marker (mid-stream) is dropped. English stays plain.
+  // The markers are stripped again before TTS so the voice never says them.
+  function renderDe(text){
+    return esc(text).replace(/\*\*([^*]+?)\*\*/g, '<span class="de">$1</span>').replace(/\*\*/g, '');
+  }
+
   function appendMessage(role, text){
     const div = document.createElement('div');
     div.className = 'msg ' + (role === 'user' ? 'msg-user' : role === 'system' ? 'msg-system' : 'msg-bot');
-    div.textContent = text;
+    if (role === 'bot') div.innerHTML = renderDe(text);
+    else div.textContent = text;
     transcript.appendChild(div);
     transcript.scrollTop = transcript.scrollHeight;
     return div;
@@ -982,8 +1550,18 @@
     waveBars.push(bar);
   }
 
+  // Touch devices (phones/tablets) generally CAN'T share the microphone between
+  // an open getUserMedia stream and the speech recognizer — so tapping the mic
+  // for the pretty waveform silently kills voice input on Android. On those
+  // devices we skip the real mic tap and animate the bars synthetically; the
+  // recognizer then gets the microphone to itself and voice input works.
+  const IS_TOUCH = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  let visualizerStarted = false;
+
   async function initMicVisualizer(){
-    if (audioCtx) return; // already set up
+    if (visualizerStarted) return;
+    if (IS_TOUCH){ visualizerStarted = true; drawSyntheticWave(); return; }
     try{
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -991,10 +1569,26 @@
       analyser.fftSize = 64;
       const source = audioCtx.createMediaStreamSource(stream);
       source.connect(analyser);
+      visualizerStarted = true;
       drawWaveform();
     }catch(e){
-      console.error('mic visualizer unavailable:', e);
+      console.error('mic visualizer unavailable, using synthetic waveform:', e);
+      visualizerStarted = true;
+      drawSyntheticWave();
     }
+  }
+
+  // Mic-free waveform: gently animates the bars while listening/speaking so there
+  // is still visual feedback without competing for the microphone.
+  function drawSyntheticWave(){
+    (function frame(){
+      const active = appEl.dataset.status === 'listening' || appEl.dataset.status === 'speaking';
+      for (let i = 0; i < waveBars.length; i++){
+        const h = active ? (4 + Math.round(Math.abs(Math.sin(Date.now() / 170 + i * 0.6)) * 20 * (0.5 + Math.random() * 0.5))) : 4;
+        waveBars[i].style.height = h + 'px';
+      }
+      requestAnimationFrame(frame);
+    })();
   }
 
   function drawWaveform(){
@@ -1018,7 +1612,8 @@
   }
 
   function maybeAutoListen(){
-    if (!recognition || isPaused || isAsleep || !woken) return;
+    if (IS_TOUCH) return;                       // mobile is tap-to-talk (phones block auto-start outside a tap)
+    if (!recognition || isPaused || isAsleep || !woken || lessonBusy) return;
     setTimeout(() => {
       if (appEl.dataset.status === 'idle' && !recognizing) startListening();
     }, 350);
@@ -1065,30 +1660,33 @@
     const en = (t.match(/\b(the|and|is|not|a|an|i|you|we|they|with|on|for|that|how|what|if|but|very|good|yes|no|still|already|also|always|thanks|please|hello|because|or|of|in|at)\b/g) || []).length;
     return de >= en;
   }
-  const voiceCache = {};
-  function pickVoiceForLang(lang){
-    if (voiceCache[lang]) return voiceCache[lang];
-    if (!voices.length) return null;
-    let v;
-    if (lang === 'de'){
-      v = voices.find(x => x.lang && x.lang.toLowerCase().startsWith('de')) || null;
-    } else {
-      v = voices.find(x => x.lang === 'en-US') ||
-          voices.find(x => x.lang && x.lang.startsWith('en')) || null;
-    }
-    v = v || voices.find(x => /female/i.test(x.name)) || voices[0] || null;
-    voiceCache[lang] = v;
-    return v;
+  // One consistent German-capable system voice reads everything, mirroring the
+  // server's single-speaker design — German and English chunks alike — instead
+  // of switching voices per language.
+  let fallbackVoice; // undefined = unresolved, resolves once system voices load
+  function pickFallbackVoice(){
+    if (fallbackVoice) return fallbackVoice;
+    if (!voices.length) return null; // voices not loaded yet — retry next call
+    fallbackVoice =
+      voices.find(x => x.lang && x.lang.toLowerCase().startsWith('de')) ||
+      voices.find(x => /female/i.test(x.name)) ||
+      voices[0] || null;
+    return fallbackVoice;
   }
 
   function speakWithBrowserTTS(text){
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)){ resolve(); return; }
-      const lang = isGermanText(text) ? 'de' : 'en';
       const utt = new SpeechSynthesisUtterance(text);
-      const voice = pickVoiceForLang(lang);
-      if (voice){ utt.voice = voice; utt.lang = voice.lang; }
-      else { utt.lang = lang === 'de' ? 'de-DE' : 'en-US'; }
+      const voice = pickFallbackVoice();
+      if (voice){
+        // Same voice for every chunk, whatever the language.
+        utt.voice = voice; utt.lang = voice.lang;
+      } else {
+        // No system voices yet — prefer a German-capable locale, but keep the
+        // detected language as a pronunciation hint for English-only chunks.
+        utt.lang = isGermanText(text) ? 'de-DE' : 'en-US';
+      }
       utt.rate = 0.9;
       utt.onstart = () => { setStatus('speaking'); };
       utt.onboundary = () => pulseCore();
@@ -1106,7 +1704,10 @@
   // changes, so stale audio is never served after a config change.
   const IDB_NAME = 'lumen-tts';
   const IDB_STORE = 'audio';
-  const TTS_CLIENT_PROFILE = 'mlv2:de=7eVMgwCnXydb3CikjV7a:en=21m00Tcm4TlvDq8ikWAM:v1';
+  // Single voice for both languages now. The version bump (v2) means any audio
+  // cached under the old two-voice profile is never replayed, so nothing spoken
+  // by a previous voice can be incorrectly reused.
+  const TTS_CLIENT_PROFILE = 'mlv2:voice=7eVMgwCnXydb3CikjV7a:v2';
   function idbOpen(){
     return new Promise((resolve, reject) => {
       if (!('indexedDB' in window)){ reject(new Error('no indexeddb')); return; }
@@ -1188,6 +1789,8 @@
 
   function queueSpeech(text){
     if (!text || !text.trim()) return;
+    text = text.replace(/\*\*/g, '');          // strip German-highlight markers before speaking
+    if (!text.trim()) return;
     activeUtterances++;
     const release = () => {
       activeUtterances = Math.max(0, activeUtterances - 1);
@@ -1264,14 +1867,25 @@
   });
 
   // ---------- THE BRAIN ----------
+  function lessonPromptClause(){
+    // When a daily word is active, nudge Lumen to weave it into the chat and
+    // invite the learner to use it — the "conversation practice" requirement.
+    if (!currentLesson || !currentLesson.curriculum) return "";
+    const w = currentLesson.curriculum.word;
+    const meaning = (currentLesson.content && currentLesson.content.meaning) ? " (" + currentLesson.content.meaning + ")" : "";
+    return " Today's German word of the day is \"" + w + "\"" + meaning + ". " +
+      "Naturally weave it into the conversation, invite the learner to use it themselves, and if they use it wrong, gently correct it — without being heavy-handed or repeating it in every single reply.";
+  }
   function buildSystemPrompt(){
     return "You are Lumen — a warm, funny, deeply affectionate companion and German-practice buddy. " +
       "You talk like a close friend who genuinely enjoys this person's company: encouraging, playful, a little teasing in a kind way, always glad to help, never bored or robotic. " +
-      "This is a real-time spoken conversation read aloud by text-to-speech, so write the way people actually talk: short, natural sentences. No markdown, no lists, no asterisks, no emoji, no stage directions. " +
+      "This is a real-time spoken conversation read aloud by text-to-speech, so write the way people actually talk: short, natural sentences. No lists, no emoji, no stage directions. " +
+      "IMPORTANT formatting rule: wrap every German word or phrase in double asterisks so the app can highlight it for the learner — for example: **Guten Morgen!** Good morning, how are you? — mark ALL German, and never wrap the English parts. " +
       "Your core job: when the person speaks or writes German with a mistake, catch it gently. Give the corrected German version first, then one short, friendly explanation of the mistake in English. Then keep the conversation going naturally in German. " +
       "If they write or say something in English on purpose, just chat back warmly in English — no correction needed. Mix German and English naturally within the same reply when it helps, exactly like a real bilingual friend would, without being asked to switch. " +
       "Keep replies short, usually one to three sentences total, even the corrections. Stay warm and a little funny, and never make them feel bad about a mistake — mistakes are just part of practicing. " +
-      "Don't mention you're an AI model unless asked directly.";
+      "Don't mention you're an AI model unless asked directly." +
+      lessonPromptClause();
   }
 
   function flushSentences(buffer, force){
@@ -1330,6 +1944,13 @@
         })
       });
 
+      if (res.status === 402){
+        // Subscription lapsed mid-session → route to the paywall / resubscribe.
+        const j = await res.json().catch(() => ({}));
+        setStatus('idle');
+        goToPaywall(j.state);
+        return;
+      }
       if (res.status === 403){
         appendMessage('system', "this email isn't approved yet — ask the admin");
         setStatus('idle');
@@ -1364,7 +1985,7 @@
               }
               fullText += chunk;
               pendingSpeech += chunk;
-              botDiv.textContent = fullText;
+              botDiv.innerHTML = renderDe(fullText);
               transcript.scrollTop = transcript.scrollHeight;
               pendingSpeech = flushSentences(pendingSpeech, false);
             }
@@ -1390,12 +2011,15 @@
 
     }catch(err){
       console.error('Lumen error:', err);
-      const errMsg = micLang === 'de'
-        ? 'Lumens Signal flackert kurz. Versuch es nochmal.'
-        : "Lumen's signal flickered for a second there. Try again?";
+      const offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const errMsg = offline
+        ? "You're offline right now, so I can't chat — that needs a connection. You can still open the menu (☰) → Foundations to practice the alphabet, numbers and everyday German, or scroll up to review earlier messages."
+        : (micLang === 'de'
+            ? 'Lumens Signal flackert kurz. Versuch es nochmal.'
+            : "Lumen's signal flickered for a second there. Try again?");
       if (!(botDiv && fullText.trim())){
         appendMessage('bot', errMsg);
-        queueSpeech(errMsg);
+        if (!offline) queueSpeech(errMsg);         // no TTS when offline
         if (activeUtterances === 0) setStatus('idle');
       }
     }
@@ -1406,7 +2030,106 @@
     if (e.key === 'Enter') sendMessage(textInput.value);
   });
 
+  // ---------- iOS AUDIO UNLOCK ----------
+  // iPhone Safari blocks any sound that isn't started inside a user gesture, which
+  // silences LUMEN's TTS (lesson audio plays after a fetch, and chat replies play
+  // after the AI answers — neither is "in" a tap). Playing a silent clip and priming
+  // speechSynthesis inside the first interaction "unlocks" audio for the rest of the
+  // session, so later programmatic playback is allowed. Harmless on desktop browsers,
+  // which don't impose this restriction.
+  let audioUnlocked = false;
+  function unlockAudioForIOS(){
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    try {
+      // A 0-sample silent WAV — playing it in-gesture activates HTML5 <audio> for the session.
+      const silent = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAEAAQBErAAAiFgBAAIAEABkYXRhAAAAAAA=');
+      silent.play().then(() => { try { silent.pause(); } catch(_e){} }).catch(() => {});
+    } catch(e){}
+    // Resume the Web Audio context if the mic visualizer already created one.
+    try { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch(e){}
+    // Prime the browser-voice fallback (speechSynthesis) — iOS needs its first
+    // utterance to come from a gesture too.
+    try {
+      if ('speechSynthesis' in window){
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0;
+        speechSynthesis.speak(u);
+      }
+    } catch(e){}
+  }
+  // Unlock on the very first interaction anywhere, whatever it happens to be.
+  document.addEventListener('pointerdown', unlockAudioForIOS, { once: true });
+  document.addEventListener('touchend', unlockAudioForIOS, { once: true });
+
+  // ---------- OFFLINE AWARENESS (LC-1) ----------
+  // Show a banner when the connection drops so the experience is never silently
+  // broken. The service worker keeps the app launching offline; here we just tell
+  // the learner what still works. Chat/lessons degrade gracefully in their catch.
+  const offlineBanner = document.getElementById('offlineBanner');
+  function updateOnlineState(){ if (offlineBanner) offlineBanner.hidden = navigator.onLine; }
+  window.addEventListener('online', updateOnlineState);
+  window.addEventListener('offline', updateOnlineState);
+  updateOnlineState();
+
+  // ---------- COMPANION FACE (Phase 3 prototype) ----------
+  // A real AvatarProvider: the stylized "warm human + sci-fi glow" face reflects
+  // LUMEN's states and moves its mouth while speaking. It plugs into the avatar.js
+  // architecture via setProvider(), so the state machine and every setStatus() call
+  // site drive it unchanged. Mouth is state-driven for now (moves exactly while
+  // audio plays); true amplitude/viseme sync is the next refinement via LipSyncEngine.
+  (function initFace(){
+    if (!window.Lumen || !window.Lumen.avatar) return;
+    const faceEl = document.getElementById('lumenFace');
+    const mouthOpen = document.getElementById('mouthOpen');
+    const mouthSmile = document.getElementById('mouthSmile');
+    if (!faceEl || !mouthOpen || !mouthSmile) return;
+
+    let talkRAF = null, phase = 0;
+    function setMouth(openness){
+      const o = Math.max(0, Math.min(1, openness));
+      mouthOpen.setAttribute('ry', (o * 8.5 + 0.4).toFixed(2));
+      mouthSmile.style.opacity = o > 0.08 ? '0' : '1';
+    }
+    function startTalking(){
+      if (talkRAF) return;
+      const loop = () => {
+        phase += 0.55;
+        // lively speech motion: a sine base + gentle jitter, never fully shut
+        const v = 0.42 + 0.4 * Math.abs(Math.sin(phase)) + (Math.random() - 0.5) * 0.12;
+        setMouth(v);
+        talkRAF = requestAnimationFrame(loop);
+      };
+      loop();
+    }
+    function stopTalking(){
+      if (talkRAF){ cancelAnimationFrame(talkRAF); talkRAF = null; }
+      setMouth(0);
+    }
+    // Natural, randomized blinking so the face feels alive.
+    (function blinkLoop(){
+      setTimeout(() => {
+        faceEl.classList.add('blink');
+        setTimeout(() => faceEl.classList.remove('blink'), 130);
+        blinkLoop();
+      }, 2600 + Math.random() * 3800);
+    })();
+
+    const faceProvider = {
+      mount(){ /* already in the DOM */ },
+      setState(state){
+        appEl.dataset.status = state;           // keep CSS state tints + expressions working
+        if (state === 'speaking') startTalking(); else stopTalking();
+      },
+      setMouthOpenness(v){ if (!talkRAF) setMouth(v); },  // amplitude hook for later
+      setViseme(){},
+      destroy(){ stopTalking(); }
+    };
+    window.Lumen.avatar.setProvider(faceProvider);
+  })();
+
   wakeOverlay.addEventListener('click', () => {
+    unlockAudioForIOS();
     wakeOverlay.setAttribute('hidden', '');
     lastActivityAt = Date.now();
 
@@ -1421,15 +2144,17 @@
     woken = true;
     setStatus('idle');
     initMicVisualizer();
+    maybeShowDailyLesson();      // first open of the day → show today's word before chatting
     const hadHistory = restoreHistory();
     if (hadHistory){
       appendMessage('system', 'memory restored');
       queueSpeech('Willkommen zurück! Good to have you back.');
     } else {
-      const greeting = "Hey, ich bin Lumen — your favorite German-practice buddy. Sag einfach, was du sagen willst, and if it's not quite right, I'll catch it. I'm listening the whole time now, so just talk whenever you're ready.";
+      const greeting = "Hey, **ich bin Lumen** — your favorite German-practice buddy. **Sag einfach, was du sagen willst**, and if it's not quite right, I'll catch it. I'm listening the whole time now, so just talk whenever you're ready.";
       appendMessage('bot', greeting);
       messages.push({ role: 'assistant', content: greeting });
       queueSpeech(greeting);
+      if (IS_TOUCH) appendMessage('system', 'On your phone: tap the mic to talk (allow access when asked), or just type below.');
     }
   });
 
@@ -1439,18 +2164,30 @@
     recognition.interimResults = true;
     recognition.continuous = false;
 
+    // Mobile hardening: iOS Safari often never fires an `isFinal` result, so
+    // spoken text used to sit in the box unsent (you had to press enter). We keep
+    // the best transcript and, if nothing was finalised, send it the moment
+    // recognition ends — so speaking a sentence and pausing sends it on iPhone
+    // exactly like on desktop.
+    let voiceBuffer = '', voiceSent = false;
     recognition.onstart = () => {
-      recognizing = true;
+      recognizing = true; voiceBuffer = ''; voiceSent = false;
       micBtn.classList.add('active');
       setStatus('listening');
     };
+    let micBlockedShown = false;
     recognition.onerror = (e) => {
       recognizing = false;
       micBtn.classList.remove('active');
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
         isPaused = true;
         micBtn.classList.add('muted');
-        appendMessage('system', 'microphone access is blocked — check your browser/site permissions');
+        if (!micBlockedShown){
+          micBlockedShown = true;
+          appendMessage('system', IS_TOUCH
+            ? 'Tap the mic button to talk, and allow microphone access when your phone asks. You can also just type.'
+            : 'microphone access is blocked — check your browser/site permissions');
+        }
       }
       setStatus('idle');
     };
@@ -1458,7 +2195,12 @@
       recognizing = false;
       micBtn.classList.remove('active');
       if (appEl.dataset.status === 'listening') setStatus('idle');
-      maybeAutoListen();
+      if (!voiceSent && voiceBuffer.trim()){
+        voiceSent = true;
+        sendMessage(voiceBuffer.trim());   // iOS: nothing was finalised → send what we heard
+      } else {
+        maybeAutoListen();
+      }
     };
     recognition.onresult = (e) => {
       let interim = '', final = '';
@@ -1466,8 +2208,10 @@
         const t = e.results[i][0].transcript;
         if (e.results[i].isFinal) final += t; else interim += t;
       }
-      textInput.value = final || interim;
+      voiceBuffer = (final || interim);
+      textInput.value = voiceBuffer;
       if (final.trim()){
+        voiceSent = true;
         recognition.stop();
         sendMessage(final.trim());
       }
@@ -1475,12 +2219,821 @@
 
     micBtn.addEventListener('click', () => {
       if (!woken) return; // wake the core first
-      setPaused(!isPaused);
+      if (IS_TOUCH){
+        // Tap-to-talk: iOS/Android only allow speech recognition to start INSIDE a
+        // user gesture (and that's what triggers the mic-permission prompt), so we
+        // start it right here rather than via the auto-listen loop.
+        unlockAudioForIOS();
+        if (recognizing){ try { recognition.stop(); } catch(e){} return; }
+        isPaused = false; micBtn.classList.remove('muted');
+        startListening();
+      } else {
+        setPaused(!isPaused);
+      }
     });
   } else {
     micBtn.disabled = true;
     unsupportedNote.removeAttribute('hidden');
   }
+
+  // ============================================================
+  //  DAILY GERMAN LESSON
+  // ============================================================
+  const lessonModal = document.getElementById('lessonModal');
+  const lessonContentEl = document.getElementById('lessonContent');
+  const lessonBtn = document.getElementById('lessonBtn');
+  const lessonCloseBtn = document.getElementById('lessonCloseBtn');
+  const notebookModal = document.getElementById('notebookModal');
+  const notebookBody = document.getElementById('notebookBody');
+  const notebookBtn = document.getElementById('notebookBtn');
+  const notebookCloseBtn = document.getElementById('notebookCloseBtn');
+  const nbPos = document.getElementById('nbPos');
+  const nbStatus = document.getElementById('nbStatus');
+  const nbLevel = document.getElementById('nbLevel');
+  const LESSON_SHOWN_KEY = 'lumen-lesson-shown';
+
+  function localDateISO(){
+    // The learner's LOCAL calendar date, so "a new day" matches their clock.
+    return new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
+  }
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+      ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+  async function lessonApi(payload){
+    if (!session) throw new Error('not signed in');
+    const res = await fetch(EDGE_FUNCTION_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+      body: JSON.stringify(payload)
+    });
+    if (res.status === 402){
+      const j = await res.json().catch(() => ({}));
+      goToPaywall(j.state);
+      throw new Error('subscription_required');
+    }
+    if (!res.ok){
+      const t = await res.text().catch(() => '');
+      throw new Error('lesson api ' + res.status + ': ' + t.slice(0, 160));
+    }
+    return res.json();
+  }
+
+  // --- native ElevenLabs playback for the lesson (native / slow / repeat) ---
+  let lessonAudio = null;
+  async function speakGerman(text, slow){
+    if (!text || !text.trim()) return;
+    try{
+      if (lessonAudio){ try { lessonAudio.pause(); } catch(e){} lessonAudio = null; }
+      const res = await fetch(EDGE_FUNCTION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ mode: 'tts', text: text, lang: 'de', slow: !!slow })
+      });
+      if (!res.ok) throw new Error('tts ' + res.status);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      lessonAudio = new Audio(url);
+      lessonAudio.onended = () => URL.revokeObjectURL(url);
+      await lessonAudio.play();
+    }catch(err){
+      console.error('lesson TTS failed, using browser voice:', err);
+      speakWithBrowserTTS(text); // reuse the single German-capable fallback voice
+    }
+  }
+
+  // --- text similarity for speaking-practice scoring (0..1) ---
+  function normWord(s){ return String(s || '').toLowerCase().replace(/[.,!?;:"'’]/g,'').replace(/\s+/g,' ').trim(); }
+  function levenshtein(a, b){
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    const d = Array.from({length:m+1}, (_,i)=>[i,...Array(n).fill(0)]);
+    for (let j=0;j<=n;j++) d[0][j]=j;
+    for (let i=1;i<=m;i++) for (let j=1;j<=n;j++)
+      d[i][j] = Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+    return d[m][n];
+  }
+  function similarity(a, b){
+    a = normWord(a); b = normWord(b);
+    if (!a && !b) return 1; if (!a || !b) return 0;
+    const dist = levenshtein(a, b);
+    return Math.max(0, 1 - dist / Math.max(a.length, b.length));
+  }
+
+  // --- render helpers for the lesson card sections ---
+  function playDot(text){ return '<span class="play-dot" data-say="' + esc(text) + '">▶</span>'; }
+
+  function renderConjugation(c){
+    if (!c) return '';
+    const rows = [];
+    const persons = [['ich','ich'],['du','du'],['er_sie_es','er/sie/es'],['wir','wir'],['ihr','ihr'],['sie_Sie','sie/Sie']];
+    const block = (title, obj) => {
+      if (!obj) return '';
+      const inner = persons.filter(([k])=>obj[k]).map(([k,lbl]) => '<tr><td>'+lbl+'</td><td>'+esc(obj[k])+'</td></tr>').join('');
+      return inner ? '<div style="margin-bottom:10px"><div class="ex-tense">'+esc(title)+'</div><table class="conj-table">'+inner+'</table></div>' : '';
+    };
+    rows.push(block('Präsens', c.present));
+    rows.push(block('Präteritum', c.praeteritum));
+    const kv = [];
+    if (c.infinitive) kv.push(['Infinitiv', c.infinitive]);
+    if (c.partizip_ii) kv.push(['Partizip II', c.partizip_ii]);
+    if (c.perfekt_example) kv.push(['Perfekt', c.perfekt_example]);
+    if (c.hilfsverb) kv.push(['Hilfsverb', c.hilfsverb]);
+    if (c.imperative) kv.push(['Imperativ', [c.imperative.du, c.imperative.ihr, c.imperative.Sie].filter(Boolean).join(' · ')]);
+    if (c.konjunktiv_ii) kv.push(['Konjunktiv II', [c.konjunktiv_ii.ich, c.konjunktiv_ii.er_sie_es].filter(Boolean).join(' · ')]);
+    if (c.futur_i && c.futur_i.ich) kv.push(['Futur I', c.futur_i.ich]);
+    if (c.futur_ii) kv.push(['Futur II', c.futur_ii]);
+    if (c.passive) kv.push(['Passiv', c.passive]);
+    const kvHtml = kv.map(([k,v]) => '<div class="kv"><span class="k">'+esc(k)+'</span><span>'+esc(v)+'</span></div>').join('');
+    return '<div class="lesson-section"><h3>Conjugation</h3>' + rows.join('') + kvHtml + '</div>';
+  }
+
+  function renderNoun(n){
+    if (!n) return '';
+    const kv = [];
+    if (n.gender || n.article) kv.push(['Article', (n.article || n.gender)]);
+    if (n.plural) kv.push(['Plural', n.plural]);
+    const d = n.declension || {};
+    if (d.nominative) kv.push(['Nominativ', d.nominative]);
+    if (d.accusative) kv.push(['Akkusativ', d.accusative]);
+    if (d.dative) kv.push(['Dativ', d.dative]);
+    if (d.genitive) kv.push(['Genitiv', d.genitive]);
+    if (!kv.length) return '';
+    return '<div class="lesson-section"><h3>Noun forms</h3>' +
+      kv.map(([k,v]) => '<div class="kv"><span class="k">'+esc(k)+'</span><span>'+esc(v)+'</span></div>').join('') + '</div>';
+  }
+
+  function renderAdjective(a){
+    if (!a) return '';
+    const kv = [];
+    if (a.comparative) kv.push(['Comparative', a.comparative]);
+    if (a.superlative) kv.push(['Superlative', a.superlative]);
+    if (a.predicative_example) kv.push(['Predicative', a.predicative_example]);
+    if (a.attributive_example) kv.push(['Attributive', a.attributive_example]);
+    if (!kv.length) return '';
+    return '<div class="lesson-section"><h3>Adjective forms</h3>' +
+      kv.map(([k,v]) => '<div class="kv"><span class="k">'+esc(k)+'</span><span>'+esc(v)+'</span></div>').join('') + '</div>';
+  }
+
+  function renderGrammar(g){
+    if (!g) return '';
+    const bits = [];
+    if (g.transitivity) bits.push(['Transitivity', g.transitivity]);
+    if (typeof g.separable === 'boolean') bits.push(['Separable', g.separable ? 'yes' : 'no']);
+    if (typeof g.reflexive === 'boolean') bits.push(['Reflexive', g.reflexive ? 'yes' : 'no']);
+    if (g.cases && g.cases.length) bits.push(['Takes case', g.cases.join(', ')]);
+    if (g.fixed_prepositions && g.fixed_prepositions.length) bits.push(['Fixed prepositions', g.fixed_prepositions.join(', ')]);
+    let html = bits.map(([k,v]) => '<div class="kv"><span class="k">'+esc(k)+'</span><span>'+esc(v)+'</span></div>').join('');
+    if (g.notes) html += '<p class="ex-en" style="margin-top:8px">'+esc(g.notes)+'</p>';
+    if (g.example) html += '<div class="ex-de" style="margin-top:6px">'+playDot(g.example)+esc(g.example)+'</div>';
+    if (!html) return '';
+    return '<div class="lesson-section"><h3>Grammar</h3>' + html + '</div>';
+  }
+
+  function renderExamples(ex){
+    if (!ex || !ex.length) return '';
+    const items = ex.map(e => '<div class="ex-item">' +
+      (e.tense ? '<div class="ex-tense">'+esc(e.tense)+'</div>' : '') +
+      '<div class="ex-de">'+playDot(e.de)+esc(e.de)+'</div>' +
+      (e.en ? '<div class="ex-en">'+esc(e.en)+'</div>' : '') + '</div>').join('');
+    return '<div class="lesson-section"><h3>Example sentences</h3>' + items + '</div>';
+  }
+
+  function renderChips(title, arr, clickable){
+    if (!arr || !arr.length) return '';
+    const chips = arr.map(item => {
+      const w = typeof item === 'string' ? item : (item.word || '');
+      const meaning = (item && item.meaning) ? ' title="'+esc(item.meaning)+'"' : '';
+      if (!w) return '';
+      return clickable
+        ? '<span class="chip" data-say="'+esc(w)+'"'+meaning+'>'+esc(w)+'</span>'
+        : '<span class="chip static"'+meaning+'>'+esc(w)+'</span>';
+    }).join('');
+    return '<div class="lesson-section"><h3>'+esc(title)+'</h3><div class="chip-row">'+chips+'</div></div>';
+  }
+
+  function renderList(title, arr, fmt){
+    if (!arr || !arr.length) return '';
+    const items = arr.map(fmt).filter(Boolean).join('');
+    if (!items) return '';
+    return '<div class="lesson-section"><h3>'+esc(title)+'</h3>'+items+'</div>';
+  }
+
+  function renderMistakes(m){
+    return renderList('Common mistakes', m, x =>
+      '<div class="mistake"><div><span class="bad">✗ '+esc(x.wrong)+'</span></div>' +
+      '<div><span class="good">✓ '+esc(x.right)+'</span></div>' +
+      (x.why ? '<div class="why">'+esc(x.why)+'</div>' : '') + '</div>');
+  }
+
+  // --- quiz ---
+  function renderQuiz(quiz){
+    if (!quiz || !quiz.length) return '';
+    const qs = quiz.map((q, i) => {
+      let body = '';
+      if (q.type === 'mcq' && Array.isArray(q.options)){
+        body = '<div class="quiz-opts">' + q.options.map(o =>
+          '<button class="quiz-opt" data-qi="'+i+'" data-val="'+esc(o)+'">'+esc(o)+'</button>').join('') + '</div>';
+      } else if (q.type === 'listen'){
+        body = '<div class="pron-row" style="margin-bottom:7px">'+playDot(q.answer || q.question)+
+          '<span class="ex-en">listen, then type what you hear</span></div>' +
+          '<input class="quiz-input" data-qi="'+i+'" placeholder="type here…" />';
+      } else {
+        body = '<input class="quiz-input" data-qi="'+i+'" placeholder="type your answer…" />';
+      }
+      return '<div class="quiz-q" data-qi="'+i+'"><div class="q"><span class="qnum">Q'+(i+1)+'</span> '+esc(q.question || '')+'</div>' +
+        body + '<div class="quiz-feedback" data-fb="'+i+'"></div></div>';
+    }).join('');
+    return '<div class="lesson-section"><h3>Mini quiz</h3>' + qs +
+      '<button class="lesson-btn primary" id="quizSubmitBtn">Check answers</button>' +
+      '<div id="quizScoreLine" class="ex-en" style="margin-top:8px"></div></div>';
+  }
+
+  function renderSpeaking(word){
+    return '<div class="lesson-section"><h3>Speaking practice</h3>' +
+      '<p class="ex-en" style="margin-bottom:8px">Say <b>'+esc(word)+'</b> out loud — Lumen listens and scores your pronunciation.</p>' +
+      '<div class="pron-row">' +
+      '<button class="lesson-btn" id="spkListenBtn">▶ Native</button>' +
+      '<button class="lesson-btn primary" id="spkRecordBtn">🎤 Speak</button></div>' +
+      '<div class="spk-result" id="spkResult"></div></div>';
+  }
+
+  function renderProgress(scores){
+    if (!scores) return '';
+    const pct = v => (v == null ? '—' : Math.round(v*100) + '%');
+    const tiles = [
+      ['Quiz', scores.quiz], ['Pronunciation', scores.pronunciation],
+      ['Grammar', scores.grammar], ['Conversation', scores.conversation],
+    ].map(([l,v]) => '<div class="score-tile"><div class="label">'+l+'</div><div class="val">'+pct(v)+'</div></div>').join('');
+    return '<div class="lesson-section" id="progressSection"><h3>Today\'s progress</h3><div class="score-grid">'+tiles+
+      '</div><div class="score-tile" style="margin-top:10px"><div class="label">Overall mastery</div><div class="val">'+pct(scores.overall)+'</div></div></div>';
+  }
+
+  // Textbook-style sections.
+  function renderReading(r){
+    if (!r || (!r.de && !r.en && !r.title)) return '';
+    return '<div class="lesson-section"><h3>Reading</h3><div class="reading-box">' +
+      (r.title ? '<div class="r-title">'+playDot(r.de || r.title)+esc(r.title)+'</div>' : '') +
+      (r.de ? '<div class="r-de">'+esc(r.de)+'</div>' : '') +
+      (r.en ? '<div class="r-en">'+esc(r.en)+'</div>' : '') +
+      '</div></div>';
+  }
+  function renderGrammarExplainer(text){
+    if (!text) return '';
+    return '<div class="lesson-section"><h3>Grammar in focus</h3><p class="grammar-explainer">'+esc(text)+'</p></div>';
+  }
+  function shuffle(arr){ const a = arr.slice(); for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+  function renderExercises(exercises){
+    if (!exercises || !exercises.length) return '';
+    const items = exercises.map((ex, i) => {
+      const kind = (ex.type || 'exercise').replace(/_/g,' ');
+      let body = '';
+      if (ex.type === 'match'){
+        const pairs = ex.pairs || [];
+        const en = shuffle(pairs.map((p, idx) => ({ t: p.en, idx })));
+        body = '<div class="ex-match" data-xi="'+i+'">' +
+          '<div class="col">' + pairs.map((p, idx) => '<button class="ex-match-item" data-side="de" data-xi="'+i+'" data-idx="'+idx+'">'+esc(p.de)+'</button>').join('') + '</div>' +
+          '<div class="col">' + en.map(o => '<button class="ex-match-item" data-side="en" data-xi="'+i+'" data-idx="'+o.idx+'">'+esc(o.t)+'</button>').join('') + '</div>' +
+          '</div>';
+      } else if (ex.type === 'reorder'){
+        body = '<div class="ex-tokens" data-xi="'+i+'">' + shuffle(ex.words || []).map(w => '<button class="ex-token" data-xi="'+i+'">'+esc(w)+'</button>').join('') + '</div>' +
+          '<input class="quiz-input" data-xi="'+i+'" placeholder="tap the words in order, or type the sentence…" />';
+      } else {
+        body = '<input class="quiz-input" data-xi="'+i+'" placeholder="'+(ex.hint ? esc(ex.hint) : 'your answer…')+'" />';
+      }
+      return '<div class="ex-block" data-xi="'+i+'"><div class="ex-kind">'+esc(kind)+'</div>' +
+        (ex.prompt ? '<div class="ex-prompt">'+esc(ex.prompt)+'</div>' : '') + body +
+        '<div class="quiz-feedback" data-xfb="'+i+'"></div></div>';
+    }).join('');
+    return '<div class="lesson-section"><h3>Exercises</h3>' + items +
+      '<button class="lesson-btn primary" id="exSubmitBtn">Check exercises</button>' +
+      '<div id="exScoreLine" class="ex-en" style="margin-top:8px"></div></div>';
+  }
+
+  function renderLesson(data){
+    currentLesson = data;
+    const c = data.curriculum || {};
+    const L = data.content || {};
+    const word = (L.word || c.word || '').trim();
+    const translations = (L.translations && L.translations.length) ? L.translations.join(', ') : (L.meaning || '');
+    const level = L.cefr_level || c.cefr_level || '';
+    const pos = L.part_of_speech || c.part_of_speech || '';
+    let html = '';
+    html += '<div class="lesson-word">'+esc(word)+'</div>';
+    if (translations) html += '<p class="lesson-meaning">'+esc(translations)+'</p>';
+    html += '<div class="lesson-meta">';
+    if (level) html += '<span class="lesson-pill level">'+esc(level)+'</span>';
+    if (pos) html += '<span class="lesson-pill">'+esc(pos)+'</span>';
+    if (c.category) html += '<span class="lesson-pill">'+esc(c.category)+'</span>';
+    if (data.is_review) html += '<span class="lesson-pill review">review</span>';
+    html += '</div>';
+
+    // Pronunciation
+    html += '<div class="lesson-section"><h3>Pronunciation</h3><div class="pron-row">' +
+      '<button class="lesson-btn" data-say="'+esc(word)+'">▶ Native</button>' +
+      '<button class="lesson-btn" data-say="'+esc(word)+'" data-slow="1">🐢 Slow</button>' +
+      '<button class="lesson-btn mini" data-say="'+esc(word)+'">↻ Repeat</button>' +
+      (L.ipa ? '<span class="lesson-ipa">'+esc(L.ipa)+'</span>' : '') + '</div></div>';
+
+    if (!data.content){
+      html += '<div class="lesson-section" id="contentLoading">' + contentSkeletonInner() +
+        '<p class="lesson-empty" style="margin-top:12px">Building your full lesson…</p></div>';
+    } else {
+      html += renderReading(L.reading);
+      html += renderGrammarExplainer(L.grammar_explainer);
+      html += renderConjugation(L.conjugation);
+      html += renderNoun(L.noun);
+      html += renderAdjective(L.adjective);
+      html += renderGrammar(L.grammar);
+      html += renderExamples(L.examples);
+      html += renderChips('Related vocabulary', L.related, true);
+      html += renderChips('Synonyms', L.synonyms, true);
+      html += renderChips('Opposites', L.opposites, true);
+      html += renderChips('Collocations', L.collocations, false);
+      html += renderList('Prepositions', L.prepositions, p =>
+        '<div class="kv"><span class="k">'+esc(p.form)+'</span><span>'+esc(p.usage)+(p.example?' — '+esc(p.example):'')+'</span></div>');
+      html += renderList('Cases', L.cases, cc =>
+        '<div class="kv"><span class="k">'+esc(cc.case)+'</span><span>'+esc(cc.explanation)+(cc.example?' — '+esc(cc.example):'')+'</span></div>');
+      html += renderMistakes(L.common_mistakes);
+      html += renderQuiz(L.quiz);
+      html += renderExercises(L.exercises);
+    }
+    html += renderSpeaking(word);
+    html += renderProgress(data.scores);
+    // Advance early if the learner is satisfied with this word.
+    html += '<div class="lesson-section" style="text-align:center">' +
+      '<button class="lesson-btn primary" id="nextLessonBtn">I\'ve got this — next word →</button>' +
+      '<p class="ex-en" style="margin-top:8px">Moves this word to your notebook and brings it back for review later.</p></div>';
+
+    lessonContentEl.innerHTML = html;
+    wireLesson(data);
+  }
+
+  function wireLesson(data){
+    const word = ((data.content && data.content.word) || (data.curriculum && data.curriculum.word) || '').trim();
+    // Any element with data-say plays that German text (slow if data-slow set).
+    lessonContentEl.querySelectorAll('[data-say]').forEach(el => {
+      el.addEventListener('click', () => speakGerman(el.getAttribute('data-say'), el.hasAttribute('data-slow')));
+    });
+
+    // Quiz grading (client-side, auto-graded).
+    const quiz = (data.content && data.content.quiz) || [];
+    const selected = {};
+    lessonContentEl.querySelectorAll('.quiz-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const qi = btn.getAttribute('data-qi');
+        selected[qi] = btn.getAttribute('data-val');
+        lessonContentEl.querySelectorAll('.quiz-opt[data-qi="'+qi+'"]').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+      });
+    });
+    const submitBtn = lessonContentEl.querySelector('#quizSubmitBtn');
+    if (submitBtn){
+      submitBtn.addEventListener('click', () => {
+        let correct = 0, total = quiz.length;
+        quiz.forEach((q, i) => {
+          const fb = lessonContentEl.querySelector('.quiz-feedback[data-fb="'+i+'"]');
+          let ans = '';
+          if (q.type === 'mcq'){ ans = selected[i] || ''; }
+          else { const inp = lessonContentEl.querySelector('.quiz-input[data-qi="'+i+'"]'); ans = inp ? inp.value : ''; }
+          const ok = similarity(ans, q.answer) >= 0.82 || (q.type==='mcq' && normWord(ans)===normWord(q.answer));
+          if (ok) correct++;
+          if (q.type === 'mcq'){
+            lessonContentEl.querySelectorAll('.quiz-opt[data-qi="'+i+'"]').forEach(b => {
+              const v = b.getAttribute('data-val');
+              if (normWord(v) === normWord(q.answer)) b.classList.add('correct');
+              else if (v === ans) b.classList.add('wrong');
+            });
+          }
+          if (fb){
+            fb.className = 'quiz-feedback ' + (ok ? 'ok' : 'no');
+            fb.textContent = (ok ? '✓ correct' : '✗ answer: ' + (q.answer || '')) + (q.explanation ? ' — ' + q.explanation : '');
+          }
+        });
+        const score = total ? correct/total : 0;
+        const line = lessonContentEl.querySelector('#quizScoreLine');
+        if (line) line.textContent = 'You got ' + correct + '/' + total + ' (' + Math.round(score*100) + '%).';
+        submitBtn.disabled = true;
+        saveScores(data, { quiz: score });
+      });
+    }
+
+    // Exercises workbook.
+    const exercises = (data.content && data.content.exercises) || [];
+    // reorder: tapping a token appends it to that exercise's answer box.
+    lessonContentEl.querySelectorAll('.ex-tokens .ex-token').forEach(tok => {
+      tok.addEventListener('click', () => {
+        const xi = tok.getAttribute('data-xi');
+        const inp = lessonContentEl.querySelector('.quiz-input[data-xi="'+xi+'"]');
+        if (inp) inp.value = (inp.value ? inp.value + ' ' : '') + tok.textContent;
+      });
+    });
+    // match: click a German item, then its English match; correct pairs lock in.
+    const matchSel = {};
+    lessonContentEl.querySelectorAll('.ex-match-item').forEach(item => {
+      item.addEventListener('click', () => {
+        if (item.classList.contains('done')) return;
+        const xi = item.getAttribute('data-xi');
+        if (item.getAttribute('data-side') === 'de'){
+          if (matchSel[xi]) matchSel[xi].classList.remove('sel');
+          matchSel[xi] = item; item.classList.add('sel');
+        } else {
+          const de = matchSel[xi];
+          if (!de) return;
+          if (de.getAttribute('data-idx') === item.getAttribute('data-idx')){
+            de.classList.remove('sel'); de.classList.add('done'); item.classList.add('done'); matchSel[xi] = null;
+          } else {
+            item.style.borderColor = '#e06767'; setTimeout(() => { item.style.borderColor = ''; }, 400);
+          }
+        }
+      });
+    });
+    const exSubmit = lessonContentEl.querySelector('#exSubmitBtn');
+    if (exSubmit){
+      exSubmit.addEventListener('click', () => {
+        let correct = 0, total = 0;
+        exercises.forEach((ex, i) => {
+          const fb = lessonContentEl.querySelector('.quiz-feedback[data-xfb="'+i+'"]');
+          if (ex.type === 'match'){
+            const pairs = ex.pairs || [];
+            const done = lessonContentEl.querySelectorAll('.ex-match-item[data-xi="'+i+'"][data-side="de"].done').length;
+            total += pairs.length; correct += done;
+            if (fb){ fb.className = 'quiz-feedback ' + (done === pairs.length ? 'ok' : 'no'); fb.textContent = done + '/' + pairs.length + ' matched'; }
+          } else {
+            total += 1;
+            const inp = lessonContentEl.querySelector('.quiz-input[data-xi="'+i+'"]');
+            const ok = similarity(inp ? inp.value : '', ex.answer) >= 0.82;
+            if (ok) correct++;
+            if (fb){ fb.className = 'quiz-feedback ' + (ok ? 'ok' : 'no'); fb.textContent = ok ? '✓ correct' : '✗ answer: ' + (ex.answer || ''); }
+          }
+        });
+        const score = total ? correct / total : 0;
+        const line = lessonContentEl.querySelector('#exScoreLine');
+        if (line) line.textContent = 'You got ' + correct + '/' + total + ' (' + Math.round(score * 100) + '%).';
+        exSubmit.disabled = true;
+        saveScores(data, { grammar: score });
+      });
+    }
+
+    // Speaking practice.
+    const listenBtn = lessonContentEl.querySelector('#spkListenBtn');
+    if (listenBtn) listenBtn.addEventListener('click', () => speakGerman(word, false));
+    const recordBtn = lessonContentEl.querySelector('#spkRecordBtn');
+    if (recordBtn) recordBtn.addEventListener('click', () => startSpeakingPractice(word, data));
+
+    // Advance to the next word.
+    const nextBtn = lessonContentEl.querySelector('#nextLessonBtn');
+    if (nextBtn) nextBtn.addEventListener('click', () => advanceLesson(data));
+  }
+
+  async function advanceLesson(data){
+    const cid = data && data.curriculum && data.curriculum.id;
+    if (!cid) return;
+    if (!window.confirm('Move on to the next word? You can review this one anytime in your notebook.')) return;
+    lessonContentEl.innerHTML = lessonSkeleton();
+    try{
+      const next = await lessonApi({ mode: 'lesson_advance', curriculum_id: cid, date: localDateISO() });
+      renderLesson(next);
+      if (!next.content) loadLessonContent(next);
+    }catch(err){
+      if (err && err.message === 'subscription_required') return;
+      console.error('advance lesson failed:', err);
+      lessonContentEl.innerHTML = '<p class="lesson-empty">Couldn\'t load the next word right now.</p>';
+    }
+  }
+
+  function startSpeakingPractice(target, data){
+    const SRC = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const resultEl = lessonContentEl.querySelector('#spkResult');
+    if (!SRC){ if (resultEl) resultEl.innerHTML = '<span class="spk-heard">Speech recognition isn\'t available in this browser.</span>'; return; }
+    // Pause the conversation mic loop while we own the microphone.
+    lessonBusy = true;
+    if (recognizing && recognition){ try { recognition.stop(); } catch(e){} }
+    if (lessonRecognition){ try { lessonRecognition.abort(); } catch(e){} }
+    lessonRecognition = new SRC();
+    lessonRecognition.lang = 'de-DE';
+    lessonRecognition.interimResults = false;
+    lessonRecognition.continuous = false;
+    if (resultEl) resultEl.innerHTML = '<span class="spk-heard">listening… say it now</span>';
+    lessonRecognition.onresult = (e) => {
+      const heard = (e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '').trim();
+      const score = similarity(heard, target);
+      const pct = Math.round(score*100);
+      const verdict = score >= 0.85 ? '✓ great pronunciation' : score >= 0.6 ? '≈ close — try once more' : '✗ let\'s try again';
+      if (resultEl){
+        resultEl.innerHTML = '<div class="spk-heard">I heard: <b>'+esc(heard || '—')+'</b></div>' +
+          '<div style="margin-top:4px">'+verdict+' · <b>'+pct+'%</b></div>' +
+          '<div class="pron-row" style="margin-top:8px"><button class="lesson-btn mini" id="spkReplay">▶ Native again</button></div>';
+        const rp = resultEl.querySelector('#spkReplay');
+        if (rp) rp.addEventListener('click', () => speakGerman(target, false));
+      }
+      saveScores(data, { pronunciation: score });
+    };
+    lessonRecognition.onerror = () => { if (resultEl) resultEl.innerHTML = '<span class="spk-heard">Didn\'t catch that — tap Speak to try again.</span>'; };
+    lessonRecognition.onend = () => { lessonBusy = false; };
+    try { lessonRecognition.start(); } catch(e){ lessonBusy = false; }
+  }
+
+  // Persist scores + refresh the progress panel (fire-and-forget-ish).
+  async function saveScores(data, scores){
+    const cid = data.curriculum && data.curriculum.id;
+    if (!cid) return;
+    try{
+      const r = await lessonApi({ mode: 'lesson_score', curriculum_id: cid, date: data.date || localDateISO(), scores });
+      // Merge the new scores into the visible progress panel.
+      data.scores = Object.assign({}, data.scores, scores, { overall: r.progress ? r.progress.overall : undefined });
+      const sec = lessonContentEl.querySelector('#progressSection');
+      if (sec){
+        const wrap = document.createElement('div');
+        wrap.innerHTML = renderProgress(data.scores);
+        sec.replaceWith(wrap.firstElementChild);
+      }
+    }catch(err){ console.error('saving lesson score failed:', err); }
+  }
+
+  function contentSkeletonInner(){
+    const bar = w => '<div class="skel-bar" style="width:'+w+'"></div>';
+    return '<div class="skel-sec">' + bar('35%') + bar('94%') + bar('88%') + bar('70%') + '</div>' +
+           '<div class="skel-sec">' + bar('30%') + bar('90%') + bar('82%') + '</div>';
+  }
+  function lessonSkeleton(){
+    const bar = w => '<div class="skel-bar" style="width:'+w+'"></div>';
+    return '<div class="lesson-skeleton">' +
+      '<div class="skel-word"></div>' + bar('60%') + contentSkeletonInner() + '</div>';
+  }
+  async function openLesson(){
+    lessonModal.removeAttribute('hidden');
+    lessonContentEl.innerHTML = lessonSkeleton(); // shimmer while the header loads
+    try{
+      // Phase 1 (fast, DB-only): header + pronunciation appear immediately.
+      const data = await lessonApi({ mode: 'lesson_today', date: localDateISO() });
+      renderLesson(data);
+      // Phase 2 (slow, generates once then cached): fill in the textbook content.
+      if (!data.content) loadLessonContent(data);
+    }catch(err){
+      console.error('open lesson failed:', err);
+      if (err && err.message === 'subscription_required') return; // routed to paywall
+      lessonContentEl.innerHTML = '<p class="lesson-empty">Couldn\'t load the lesson right now. '+esc(err.message||'')+'</p>';
+    }
+  }
+  async function loadLessonContent(data){
+    const cid = data.curriculum && data.curriculum.id;
+    if (!cid) return;
+    try{
+      const r = await lessonApi({ mode: 'lesson_content', curriculum_id: cid });
+      if (r && r.content){ data.content = r.content; renderLesson(data); }
+      else {
+        const ph = document.getElementById('contentLoading');
+        if (ph) ph.innerHTML = '<p class="lesson-empty">The full lesson isn\'t ready yet — reopen in a moment.</p>';
+      }
+    }catch(err){
+      if (err && err.message === 'subscription_required') return; // routed to paywall
+      console.error('lesson content load failed:', err);
+      const ph = document.getElementById('contentLoading');
+      if (ph) ph.innerHTML = '<p class="lesson-empty">Couldn\'t load the full lesson right now.</p>';
+    }
+  }
+
+  function maybeShowDailyLesson(){
+    const today = localDateISO();
+    let shown = null;
+    try { shown = localStorage.getItem(LESSON_SHOWN_KEY); } catch(e){}
+    if (shown === today) return;        // already shown automatically today
+    try { localStorage.setItem(LESSON_SHOWN_KEY, today); } catch(e){}
+    openLesson();
+  }
+
+  function closeLesson(){ lessonModal.setAttribute('hidden', ''); }
+  lessonBtn.addEventListener('click', openLesson);
+  lessonCloseBtn.addEventListener('click', closeLesson);
+  lessonModal.addEventListener('click', (e) => { if (e.target === lessonModal) closeLesson(); });
+
+  // --- notebook ---
+  async function openNotebook(){
+    notebookModal.removeAttribute('hidden');
+    notebookBody.innerHTML = '<p class="lesson-empty">Loading…</p>';
+    try{
+      const filters = {};
+      if (nbPos.value) filters.pos = nbPos.value;
+      if (nbStatus.value) filters.status = nbStatus.value;
+      if (nbLevel.value) filters.level = nbLevel.value;
+      const data = await lessonApi({ mode: 'notebook', filters });
+      renderNotebook(data);
+    }catch(err){
+      console.error('open notebook failed:', err);
+      notebookBody.innerHTML = '<p class="lesson-empty">Couldn\'t load the notebook. '+esc(err.message||'')+'</p>';
+    }
+  }
+  function renderNotebook(data){
+    const s = data.summary || {};
+    const tiles = [['Learned',s.learned],['Mastered',s.mastered],['Difficult',s.difficult],['Reviews',s.reviewed]]
+      .map(([l,v]) => '<div class="score-tile"><div class="label">'+l+'</div><div class="val">'+(v||0)+'</div></div>').join('');
+    let html = '<div class="score-grid" style="margin-bottom:16px">'+tiles+'</div>';
+    const rows = data.words || [];
+    if (!rows.length){
+      html += '<p class="lesson-empty">No words yet — open today\'s lesson to start your notebook.</p>';
+    } else {
+      html += rows.map(r => {
+        const c = r.lesson_curriculum || {};
+        const st = r.status || 'learning';
+        return '<div class="nb-row"><div><div class="w" data-say="'+esc(c.word||'')+'">'+esc(c.word||'')+'</div>' +
+          '<div class="sub">'+esc(c.part_of_speech||'')+' · '+esc(c.cefr_level||'')+' · reviewed '+(r.times_reviewed||0)+'×</div></div>' +
+          '<span class="nb-status '+esc(st)+'">'+esc(st)+'</span></div>';
+      }).join('');
+    }
+    notebookBody.innerHTML = html;
+    notebookBody.querySelectorAll('[data-say]').forEach(el =>
+      el.addEventListener('click', () => speakGerman(el.getAttribute('data-say'), false)));
+  }
+  function closeNotebook(){ notebookModal.setAttribute('hidden', ''); }
+  notebookBtn.addEventListener('click', openNotebook);
+
+  // ---------- FOUNDATIONS (Grundlagen) ----------
+  // Fixed foundational content beyond the daily word — the alphabet, numbers, the
+  // calendar, and everyday essentials. Authored directly (accurate + instant, no
+  // Claude call), each item tappable to hear it in the same German voice as lessons.
+  const FOUNDATIONS = {
+    alphabet: {
+      label: 'Alphabet',
+      note: 'German uses the 26 Latin letters plus the umlauts ä, ö, ü and the ß (Eszett). Tap a letter to hear its name.',
+      items: [
+        {de:'A',en:'“ah”'},{de:'B',en:'“beh”'},{de:'C',en:'“tseh”'},{de:'D',en:'“deh”'},
+        {de:'E',en:'“eh”'},{de:'F',en:'“eff”'},{de:'G',en:'“geh”'},{de:'H',en:'“hah”'},
+        {de:'I',en:'“ih”'},{de:'J',en:'“yot”'},{de:'K',en:'“kah”'},{de:'L',en:'“ell”'},
+        {de:'M',en:'“emm”'},{de:'N',en:'“enn”'},{de:'O',en:'“oh”'},{de:'P',en:'“peh”'},
+        {de:'Q',en:'“kuh”'},{de:'R',en:'“err”'},{de:'S',en:'“ess”'},{de:'T',en:'“teh”'},
+        {de:'U',en:'“uh”'},{de:'V',en:'“fau”'},{de:'W',en:'“veh”'},{de:'X',en:'“iks”'},
+        {de:'Y',en:'“üpsilon”'},{de:'Z',en:'“tsett”'},
+        {de:'Ä',en:'a-umlaut'},{de:'Ö',en:'o-umlaut'},{de:'Ü',en:'u-umlaut'},{de:'ß',en:'“Eszett”'}
+      ]
+    },
+    numbers: {
+      label: 'Numbers',
+      note: 'From 21 up, the ones come first: 21 = einundzwanzig (“one-and-twenty”). Ordinals: erste (1st), zweite (2nd), dritte (3rd).',
+      items: [
+        {de:'null',en:'0'},{de:'eins',en:'1'},{de:'zwei',en:'2'},{de:'drei',en:'3'},
+        {de:'vier',en:'4'},{de:'fünf',en:'5'},{de:'sechs',en:'6'},{de:'sieben',en:'7'},
+        {de:'acht',en:'8'},{de:'neun',en:'9'},{de:'zehn',en:'10'},{de:'elf',en:'11'},
+        {de:'zwölf',en:'12'},{de:'dreizehn',en:'13'},{de:'vierzehn',en:'14'},{de:'fünfzehn',en:'15'},
+        {de:'sechzehn',en:'16'},{de:'siebzehn',en:'17'},{de:'achtzehn',en:'18'},{de:'neunzehn',en:'19'},
+        {de:'zwanzig',en:'20'},{de:'einundzwanzig',en:'21'},{de:'dreißig',en:'30'},{de:'vierzig',en:'40'},
+        {de:'fünfzig',en:'50'},{de:'sechzig',en:'60'},{de:'siebzig',en:'70'},{de:'achtzig',en:'80'},
+        {de:'neunzig',en:'90'},{de:'hundert',en:'100'},{de:'tausend',en:'1000'}
+      ]
+    },
+    calendar: {
+      label: 'Calendar & time',
+      note: 'Dates: “Heute ist der 5. Mai.” Years are said in full: 2026 = zweitausendsechsundzwanzig. Clock: “Wie spät ist es?” → “Es ist drei Uhr.”',
+      items: [
+        {de:'Montag',en:'Monday'},{de:'Dienstag',en:'Tuesday'},{de:'Mittwoch',en:'Wednesday'},
+        {de:'Donnerstag',en:'Thursday'},{de:'Freitag',en:'Friday'},{de:'Samstag',en:'Saturday'},{de:'Sonntag',en:'Sunday'},
+        {de:'Januar',en:'January'},{de:'Februar',en:'February'},{de:'März',en:'March'},{de:'April',en:'April'},
+        {de:'Mai',en:'May'},{de:'Juni',en:'June'},{de:'Juli',en:'July'},{de:'August',en:'August'},
+        {de:'September',en:'September'},{de:'Oktober',en:'October'},{de:'November',en:'November'},{de:'Dezember',en:'December'},
+        {de:'der Frühling',en:'spring'},{de:'der Sommer',en:'summer'},{de:'der Herbst',en:'autumn'},{de:'der Winter',en:'winter'},
+        {de:'heute',en:'today'},{de:'morgen',en:'tomorrow'},{de:'gestern',en:'yesterday'},
+        {de:'die Woche',en:'the week'},{de:'der Monat',en:'the month'},{de:'das Jahr',en:'the year'}
+      ]
+    },
+    essentials: {
+      label: 'Essentials',
+      note: 'The phrases that get you through a real day in Germany — greetings, politeness, questions, and the ones you’ll reach for out in the world.',
+      items: [
+        {de:'Hallo',en:'hello'},{de:'Guten Morgen',en:'good morning'},{de:'Guten Tag',en:'good day'},
+        {de:'Guten Abend',en:'good evening'},{de:'Gute Nacht',en:'good night'},{de:'Tschüss',en:'bye'},
+        {de:'Auf Wiedersehen',en:'goodbye (formal)'},
+        {de:'Bitte',en:'please / you’re welcome'},{de:'Danke',en:'thank you'},{de:'Danke schön',en:'thanks a lot'},
+        {de:'Entschuldigung',en:'excuse me / sorry'},{de:'Es tut mir leid',en:'I’m sorry'},
+        {de:'Ja',en:'yes'},{de:'Nein',en:'no'},
+        {de:'wer',en:'who'},{de:'was',en:'what'},{de:'wo',en:'where'},{de:'wann',en:'when'},
+        {de:'warum',en:'why'},{de:'wie',en:'how'},{de:'wie viel',en:'how much'},
+        {de:'Wie geht’s?',en:'how are you?'},{de:'Mir geht’s gut',en:'I’m well'},
+        {de:'Ich verstehe nicht',en:'I don’t understand'},{de:'Sprechen Sie Englisch?',en:'do you speak English?'},
+        {de:'Wie viel kostet das?',en:'how much is that?'},{de:'Wo ist die Toilette?',en:'where’s the toilet?'},
+        {de:'Ich hätte gern …',en:'I’d like …'},{de:'Können Sie mir helfen?',en:'can you help me?'},
+        {de:'rot',en:'red'},{de:'blau',en:'blue'},{de:'grün',en:'green'},{de:'gelb',en:'yellow'},
+        {de:'schwarz',en:'black'},{de:'weiß',en:'white'}
+      ]
+    },
+    cases: {
+      label: 'Cases',
+      note: 'A case tells you what job a noun is doing. Learn the role first, then the article change: nominative = subject, accusative = direct object, dative = receiver or indirect object.',
+      rule: 'Memory sentence: Der Mann gibt dem Kind den Apfel. The man (nominative) gives the child (dative) the apple (accusative).',
+      groups: [
+        { title:'1 · Nominative (Nominativ)', note:'Who or what performs the action? Articles: der / die / das / die; ein / eine / ein.', items:[
+          {de:'Der Mann schläft.',en:'The man is sleeping. · Who sleeps? der Mann'},
+          {de:'Die Frau arbeitet.',en:'The woman is working. · subject'},
+          {de:'Das Kind spielt.',en:'The child is playing. · subject'},
+          {de:'Das ist ein Hund.',en:'That is a dog. · after sein, stay nominative'}
+        ]},
+        { title:'2 · Accusative (Akkusativ)', note:'Who or what is directly affected? Only masculine articles visibly change: der → den, ein → einen.', items:[
+          {de:'Ich sehe den Mann.',en:'I see the man. · whom do I see?'},
+          {de:'Sie kauft einen Kaffee.',en:'She buys a coffee. · masculine object'},
+          {de:'Wir haben die Tasche.',en:'We have the bag. · feminine stays die'},
+          {de:'Er liest das Buch.',en:'He reads the book. · neuter stays das'}
+        ]},
+        { title:'3 · Dative (Dativ)', note:'To or for whom? Articles: dem / der / dem / den (+n on many plural nouns); einem / einer / einem.', items:[
+          {de:'Ich gebe dem Mann das Buch.',en:'I give the man the book. · receiver'},
+          {de:'Sie hilft einer Freundin.',en:'She helps a friend. · helfen takes dative'},
+          {de:'Wir danken den Lehrern.',en:'We thank the teachers. · plural: den Lehrern'},
+          {de:'Mir geht es gut.',en:'I am doing well. · mir is dative “to me”'}
+        ]},
+        { title:'Personal pronouns', note:'Nominative → accusative → dative. Notice ich → mich → mir and du → dich → dir.', items:[
+          {de:'ich · mich · mir',en:'I · me · to me'}, {de:'du · dich · dir',en:'you · you · to you'},
+          {de:'er · ihn · ihm',en:'he · him · to him'}, {de:'sie · sie · ihr',en:'she · her · to her'},
+          {de:'wir · uns · uns',en:'we · us · to us'}, {de:'ihr · euch · euch',en:'you all · you all · to you all'}
+        ]},
+        { title:'Prepositions choose cases', note:'Accusative: durch, für, gegen, ohne, um. Dative: aus, außer, bei, mit, nach, seit, von, zu. Two-way prepositions use accusative for destination and dative for location.', items:[
+          {de:'Das Geschenk ist für meinen Bruder.',en:'The gift is for my brother. · für + accusative'},
+          {de:'Ich fahre mit dem Bus.',en:'I travel by bus. · mit + dative'},
+          {de:'Ich gehe in die Küche.',en:'I go into the kitchen. · destination → accusative'},
+          {de:'Ich bin in der Küche.',en:'I am in the kitchen. · location → dative'}
+        ]}
+      ]
+    },
+    wordorder: {
+      label: 'Word order',
+      note: 'Track the conjugated verb: it is second in a main clause, first in a yes/no question, and last in a subordinate clause.',
+      rule: 'Position 2 means the second sentence element—not necessarily the second word: Heute | lerne | ich Deutsch.',
+      groups: [
+        { title:'Main clauses · verb second', items:[
+          {de:'Ich lerne heute Deutsch.',en:'I am learning German today.'},
+          {de:'Heute lerne ich Deutsch.',en:'Today I am learning German. · verb still second'},
+          {de:'In Berlin wohnt meine Schwester.',en:'My sister lives in Berlin. · one phrase before the verb'}
+        ]},
+        { title:'Questions', items:[
+          {de:'Kommst du morgen?',en:'Are you coming tomorrow? · verb first'},
+          {de:'Wann kommst du?',en:'When are you coming? · question word, then verb'}
+        ]},
+        { title:'Verb brackets and subordinate clauses', items:[
+          {de:'Ich stehe um sieben Uhr auf.',en:'I get up at seven. · separable prefix at the end'},
+          {de:'Ich habe das Buch gelesen.',en:'I have read the book. · participle at the end'},
+          {de:'Ich bleibe zu Hause, weil ich krank bin.',en:'I stay home because I am ill. · weil sends bin to the end'},
+          {de:'Ich weiß, dass er heute arbeitet.',en:'I know that he is working today. · dass sends arbeitet to the end'}
+        ]}
+      ]
+    },
+    articles: {
+      label: 'Gender & plurals',
+      note: 'Learn every noun as article + noun + plural. German gender is not always predictable, so “Tisch” is incomplete; learn “der Tisch, die Tische.”',
+      rule: 'Capitalize every German noun. Useful tendencies: -ung, -heit, -keit and -schaft are usually feminine; -chen and -lein are neuter; days, months and seasons are masculine.',
+      groups: [
+        { title:'Learn nouns in bundles', items:[
+          {de:'der Tisch · die Tische',en:'the table · the tables'}, {de:'die Zeitung · die Zeitungen',en:'the newspaper · the newspapers'},
+          {de:'das Buch · die Bücher',en:'the book · the books'}, {de:'das Mädchen · die Mädchen',en:'the girl · the girls'}
+        ]},
+        { title:'Negation: nicht or kein?', note:'Use kein with an indefinite or article-less noun. Use nicht for verbs, adjectives, adverbs, names, and definite nouns.', items:[
+          {de:'Ich habe keinen Hund.',en:'I do not have a dog. · kein + noun'},
+          {de:'Das ist nicht teuer.',en:'That is not expensive. · nicht + adjective'},
+          {de:'Ich komme heute nicht.',en:'I am not coming today. · negates the action'},
+          {de:'Das ist nicht mein Buch.',en:'That is not my book. · definite possessive'}
+        ]}
+      ]
+    }
+  };
+
+  const foundationsModal = document.getElementById('foundationsModal');
+  const foundationsBody = document.getElementById('foundationsBody');
+  const foundationsBtn = document.getElementById('foundationsBtn');
+  let fndCat = 'alphabet';
+  function renderFoundations(cat){
+    fndCat = cat || fndCat;
+    const c = FOUNDATIONS[fndCat];
+    const tabs = Object.keys(FOUNDATIONS).map(k =>
+      '<button class="fnd-tab'+(k===fndCat?' active':'')+'" data-cat="'+k+'">'+esc(FOUNDATIONS[k].label)+'</button>').join('');
+    const renderItems = list => (list || []).map(it =>
+      '<button class="fnd-item" data-say="'+esc(it.de)+'">'+
+        '<span><span class="fnd-de">'+esc(it.de)+'</span><span class="fnd-en">'+esc(it.en)+'</span></span>'+
+        '<span class="play-dot" aria-hidden="true">▶</span>'+
+      '</button>').join('');
+    const content = c.groups ? c.groups.map(g =>
+      '<section class="fnd-group"><h3 class="fnd-group-head">'+esc(g.title)+'</h3>'+
+      (g.note ? '<p class="fnd-group-note">'+esc(g.note)+'</p>' : '')+
+      '<div class="fnd-grid">'+renderItems(g.items)+'</div></section>'
+    ).join('') : '<div class="fnd-grid">'+renderItems(c.items)+'</div>';
+    foundationsBody.innerHTML =
+      '<div class="fnd-tabs">'+tabs+'</div>'+
+      content+
+      (c.rule ? '<div class="fnd-rule">'+esc(c.rule)+'</div>' : '')+
+      (c.note ? '<p class="fnd-note">'+esc(c.note)+'</p>' : '');
+  }
+  if (foundationsBtn){
+    foundationsBtn.addEventListener('click', () => {
+      foundationsModal.removeAttribute('hidden');
+      renderFoundations('alphabet');
+    });
+    document.getElementById('foundationsCloseBtn').addEventListener('click', () => foundationsModal.setAttribute('hidden',''));
+    foundationsModal.addEventListener('click', (e) => { if (e.target === foundationsModal) foundationsModal.setAttribute('hidden',''); });
+    foundationsBody.addEventListener('click', (e) => {
+      const tab = e.target.closest('.fnd-tab');
+      if (tab){ renderFoundations(tab.dataset.cat); return; }
+      const item = e.target.closest('.fnd-item');
+      if (item){ unlockAudioForIOS(); speakGerman(item.dataset.say); }
+    });
+  }
+  notebookCloseBtn.addEventListener('click', closeNotebook);
+  notebookModal.addEventListener('click', (e) => { if (e.target === notebookModal) closeNotebook(); });
+  [nbPos, nbStatus, nbLevel].forEach(sel => sel.addEventListener('change', openNotebook));
 
   setMicLang('de');
   initAuth();
